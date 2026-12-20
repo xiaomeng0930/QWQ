@@ -4,14 +4,20 @@ local UserInputService=game:GetService("UserInputService")
 local Players=game:GetService("Players")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local plr=Players.LocalPlayer
-_G.SCRIPT_TERMINATE=true
-if not _G.GlobalSwitchState then
-	_G.GlobalSwitchState={}
+if _G.SCRIPT_TERMINATE~=nil then
+	_G.SCRIPT_TERMINATE=true
 end
-_G.GlobalSwitchState.runShake=false
-_G.GlobalSwitchState.runBoost=false
-_G.GlobalSwitchState.runPerfectThrow=false
-_G.GlobalSwitchState.runBestPet=false
+task.wait(0.4)
+for _,sg in ipairs(CoreGui:GetChildren())do
+	if sg:IsA("ScreenGui")and sg:FindFirstChild("mainFrame")then
+		sg:Destroy()
+	end
+end
+_G.SCRIPT_TERMINATE=false
+local runShake=false
+local runBoost=false
+local runPerfectThrow=false
+local runBestPet=false
 local Shared=ReplicatedStorage:WaitForChild("Shared")
 local LuckyThrowConfig=require(Shared:WaitForChild("Config"):WaitForChild("LuckyThrow"))
 local _triggeredThisSession=false
@@ -33,12 +39,6 @@ local function randName()
 	end
 	return s
 end
-for _,sg in ipairs(CoreGui:GetChildren())do
-	if sg:IsA("ScreenGui")and sg:FindFirstChild("mainFrame")then
-		sg:Destroy()
-	end
-end
-_G.SCRIPT_TERMINATE=false
 local uiName=randName()
 local holder=Instance.new("ScreenGui")
 holder.Name=uiName
@@ -70,10 +70,10 @@ local titleCorner=Instance.new("UICorner")
 titleCorner.CornerRadius=UDim.new(0,12)
 titleCorner.Parent=titleBar
 local titleText=Instance.new("TextLabel")
-titleText.Size=UDim2.new(1,-78,1,0)
+titleText.Size=UDim2.new(1,-58,1,0)
 titleText.Position=UDim2.new(0,14,0,0)
 titleText.BackgroundTransparency=1
-titleText.Text="摇晃瓶子 v1.5.4"
+titleText.Text="摇晃瓶子 v1.6.2"
 titleText.TextColor3=Color3.fromHex("#ffffff")
 titleText.Font=Enum.Font.GothamBold
 titleText.TextSize=13
@@ -229,46 +229,46 @@ local function animateSwitch(switch,knob,state)
 end
 local function updateS1(state)
 	if _G.SCRIPT_TERMINATE then return end
-	_G.GlobalSwitchState.runShake=state
+	runShake=state
 	animateSwitch(switch1,knob1,state)
 end
 local function updateS2(state)
 	if _G.SCRIPT_TERMINATE then return end
-	_G.GlobalSwitchState.runBoost=state
+	runBoost=state
 	animateSwitch(switch2,knob2,state)
 end
 local function updateS3(state)
 	if _G.SCRIPT_TERMINATE then return end
-	_G.GlobalSwitchState.runPerfectThrow=state
+	runPerfectThrow=state
 	animateSwitch(switch3,knob3,state)
 end
 local function updateS4(state)
 	if _G.SCRIPT_TERMINATE then return end
-	_G.GlobalSwitchState.runBestPet=state
+	runBestPet=state
 	animateSwitch(switch4,knob4,state)
 end
 switch1.InputBegan:Connect(function(i)
 	if _G.SCRIPT_TERMINATE then return end
 	if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
-		updateS1(not _G.GlobalSwitchState.runShake)
+		updateS1(not runShake)
 	end
 end)
 switch2.InputBegan:Connect(function(i)
 	if _G.SCRIPT_TERMINATE then return end
 	if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
-		updateS2(not _G.GlobalSwitchState.runBoost)
+		updateS2(not runBoost)
 	end
 end)
 switch3.InputBegan:Connect(function(i)
 	if _G.SCRIPT_TERMINATE then return end
 	if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
-		updateS3(not _G.GlobalSwitchState.runPerfectThrow)
+		updateS3(not runPerfectThrow)
 	end
 end)
 switch4.InputBegan:Connect(function(i)
 	if _G.SCRIPT_TERMINATE then return end
 	if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
-		updateS4(not _G.GlobalSwitchState.runBestPet)
+		updateS4(not runBestPet)
 	end
 end)
 task.spawn(function()
@@ -278,7 +278,7 @@ task.spawn(function()
 	local expand=4
 	local initLock=true
 	while not _G.SCRIPT_TERMINATE do
-		if not _G.GlobalSwitchState.runShake then
+		if not runShake then
 			task.wait()
 			continue
 		end
@@ -323,7 +323,7 @@ task.spawn(function()
 	local getconnections=getconnections
 	local lastVis=false
 	while not _G.SCRIPT_TERMINATE do
-		if not _G.GlobalSwitchState.runBoost then
+		if not runBoost then
 			lastVis=false
 			task.wait(0.3)
 			continue
@@ -347,7 +347,7 @@ task.spawn(function()
 	local lp=game:GetService("Players").LocalPlayer
 	while not _G.SCRIPT_TERMINATE do
 		task.wait(0.02)
-		if not _G.GlobalSwitchState.runPerfectThrow then
+		if not runPerfectThrow then
 			if _triggeredThisSession or _lastTool then
 				ClearMark(_lastTool)
 			end
@@ -380,13 +380,17 @@ task.spawn(function()
 end)
 task.spawn(function()
 	while not _G.SCRIPT_TERMINATE do
-		if _G.GlobalSwitchState.runBestPet then
+		if runBestPet then
 			pcall(function()
 				local args={[1]="equipBest"}
 				game:GetService("ReplicatedStorage").Remotes.Action:FireServer(unpack(args))
 			end)
 		end
-		task.wait(3)
+		local accum=0
+		while accum<3 and not _G.SCRIPT_TERMINATE do
+			accum=accum+0.15
+			task.wait(0.15)
+		end
 	end
 end)
 task.spawn(function()
