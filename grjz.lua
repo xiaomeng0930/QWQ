@@ -1,7 +1,100 @@
+local MARK_KEY = "q7"
+local MARK_VAL = "1"
+local SCRIPT_VERSION = "1.0.35"
+local RUN_ID = {}
+
+local function RandomName()
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    local len = math.random(10, 16)
+    local out = ""
+    for _ = 1, len do
+        local idx = math.random(1, #chars)
+        out = out .. string.sub(chars, idx, idx)
+    end
+    return out
+end
+
+local function MarkUI(gui)
+    if not gui then return end
+    pcall(function() gui:SetAttribute(MARK_KEY, MARK_VAL) end)
+    pcall(function()
+        if getgenv then
+            local list = getgenv().AnimeGuis
+            if not list then
+                list = {}
+                getgenv().AnimeGuis = list
+            end
+            table.insert(list, gui)
+        end
+    end)
+end
+
+local function IsRunActive()
+    if not getgenv then return true end
+    return getgenv().AnimeRunId == RUN_ID
+end
+
+local function TrackConn(conn)
+    if conn and getgenv then
+        pcall(function()
+            local list = getgenv().AnimeConns
+            if not list then
+                list = {}
+                getgenv().AnimeConns = list
+            end
+            table.insert(list, conn)
+        end)
+    end
+    return conn
+end
+
+local function TrackCleanup(fn)
+    if fn and getgenv then
+        pcall(function()
+            local list = getgenv().AnimeCleanups
+            if not list then
+                list = {}
+                getgenv().AnimeCleanups = list
+            end
+            table.insert(list, fn)
+        end)
+    end
+end
+
 local function CleanOldUI()
+    pcall(function()
+        if getgenv then
+            getgenv().AnimeRunId = nil
+            local conns = getgenv().AnimeConns
+            if conns then
+                for _, c in ipairs(conns) do
+                    pcall(function() if c and c.Disconnect then c:Disconnect() end end)
+                end
+                getgenv().AnimeConns = nil
+            end
+            local cleanups = getgenv().AnimeCleanups
+            if cleanups then
+                for _, fn in ipairs(cleanups) do
+                    pcall(fn)
+                end
+                getgenv().AnimeCleanups = nil
+            end
+        end
+    end)
+    pcall(function()
+        local B = getgenv and getgenv().AnimeBall
+        if B and B.Parent then B:Destroy() end
+    end)
+    pcall(function()
+        if getgenv then
+            getgenv().AnimeWindow = nil
+            getgenv().AnimeBall = nil
+        end
+    end)
     local parents = {}
     pcall(function() table.insert(parents, game:GetService("CoreGui")) end)
     pcall(function() table.insert(parents, game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")) end)
+    pcall(function() if gethui then table.insert(parents, gethui()) end end)
     local killNames = {
         ["AnimeFloatBall"] = true, ["WindUI"] = true,
         ["WindUI/Notifications"] = true, ["WindUI/Dropdowns"] = true,
@@ -10,41 +103,189 @@ local function CleanOldUI()
     for _, parent in ipairs(parents) do
         if parent then
             for _, child in ipairs(parent:GetChildren()) do
-                if child:IsA("ScreenGui") and killNames[child.Name] then
-                    pcall(function() child:Destroy() end)
+                if child:IsA("ScreenGui") then
+                    local childName = child.Name or ""
+                    local marked = false
+                    pcall(function() marked = child:GetAttribute(MARK_KEY) == MARK_VAL end)
+                    if marked or killNames[childName] or string.find(childName, "^Setting_%d+$") or string.find(childName, "^Float_%d+$") then
+                        pcall(function() child:Destroy() end)
+                    end
                 end
             end
         end
     end
     pcall(function()
-        local W = getgenv and getgenv().AnimeWindow
-        if W and W.Destroy then W:Destroy() end
+        if getgenv then
+            local list = getgenv().AnimeGuis
+            if list then
+                for _, g in ipairs(list) do
+                    pcall(function() if g and g.Destroy and g.Parent then g:Destroy() end end)
+                end
+                getgenv().AnimeGuis = nil
+            end
+        end
     end)
-    pcall(function() if getgenv then getgenv().AnimeWindow = nil end end)
+end
+
+if game and game.IsLoaded then
+    while not game:IsLoaded() do
+        task.wait(0.2)
+    end
 end
 
 CleanOldUI()
 task.wait(0.15)
 
-local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/refs/heads/main/dist/main.lua"))()
-
-local Folder = "AnimeUI"
-local ICON_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/zgr.jpg"
-local ICON_PATH = Folder .. "/float_icon.jpg"
-
-if not isfolder(Folder) then makefolder(Folder) end
-if not isfile(ICON_PATH) then
-    local ok, data = pcall(function()
-        if syn and syn.request then return syn.request({Url=ICON_URL,Method="GET"}).Body
-        elseif http_request then return http_request({Url=ICON_URL,Method="GET"}).Body
-        else return game:HttpGet(ICON_URL) end
-    end)
-    if ok and data and #data > 100 then writefile(ICON_PATH, data) end
+if getgenv then
+    getgenv().AnimeRunId = RUN_ID
+    getgenv().AnimeConns = {}
 end
 
-local iconAsset
-local ok2, id = pcall(function() return getcustomasset(ICON_PATH) end)
-if ok2 then iconAsset = id else iconAsset = "rbxassetid://10709791437" end
+local OldFolder = "AnimeUI"
+local function RemoveOldFolder(path)
+    pcall(function()
+        if not isfolder(path) then return end
+        if listfiles then
+            for _, f in ipairs(listfiles(path)) do
+                local full = f
+                if not string.find(f, "/") then full = path .. "/" .. f end
+                pcall(function()
+                    if isfolder(full) then
+                        RemoveOldFolder(full)
+                    elseif delfile then
+                        delfile(full)
+                    end
+                end)
+            end
+        end
+        if delfile then pcall(function() delfile(path .. "/float_icon.jpg") end) end
+        if delfolder then pcall(function() delfolder(path) end) end
+    end)
+end
+RemoveOldFolder(OldFolder)
+
+local Folder = "grjz"
+if not isfolder(Folder) then makefolder(Folder) end
+
+local WINDUI_URL = "https://raw.githubusercontent.com/Footagesus/WindUI/refs/heads/main/dist/main.lua"
+local WINDUI_PATH = Folder .. "/wui.lua"
+local winduiSrc = nil
+if typeof(readfile) == "function" and isfile(WINDUI_PATH) then
+    pcall(function() winduiSrc = readfile(WINDUI_PATH) end)
+end
+if typeof(winduiSrc) ~= "string" or #winduiSrc < 1000 then
+    local ok, data = pcall(function() return game:HttpGet(WINDUI_URL) end)
+    if ok and typeof(data) == "string" and #data > 1000 then
+        winduiSrc = data
+        if typeof(writefile) == "function" then
+            pcall(function() writefile(WINDUI_PATH, data) end)
+        end
+    end
+end
+if typeof(winduiSrc) ~= "string" then return end
+local WindUI = loadstring(winduiSrc)()
+
+local ICON_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/zgr.jpg"
+local ICON_PATH = Folder .. "/xfqUI.jpg"
+
+local function IsJpeg(data)
+    if typeof(data) ~= "string" then return false end
+    local h = data:sub(1, 3)
+    return h == "\255\216\255"
+end
+
+local function DownloadIcon(url)
+    local ok, data = pcall(function()
+        if syn and syn.request then return syn.request({Url=url,Method="GET"}).Body
+        elseif http_request then return http_request({Url=url,Method="GET"}).Body
+        else return game:HttpGet(url) end
+    end)
+    if ok and data and IsJpeg(data) and #data > 100 then
+        pcall(function() writefile(ICON_PATH, data) end)
+        return data
+    end
+    return nil
+end
+
+pcall(function()
+    if not isfile(ICON_PATH) then
+        DownloadIcon(ICON_URL)
+    else
+        local ok, old = pcall(function() return readfile(ICON_PATH) end)
+        if not ok or not IsJpeg(old) then
+            DownloadIcon(ICON_URL)
+        end
+    end
+end)
+
+local function ClearIconCache()
+    pcall(function()
+        if typeof(listfiles) ~= "function" or typeof(delfile) ~= "function" then return end
+        local dirs = { Folder, Folder .. "/assets" }
+        for _, dir in ipairs(dirs) do
+            local okList, items = pcall(function() return listfiles(dir) end)
+            if okList and items then
+                for _, f in ipairs(items) do
+                    local full = tostring(f)
+                    if not string.find(full, "/") and not string.find(full, "\\") then
+                        full = dir .. "/" .. full
+                    end
+                    local base = string.match(full, "([^/\\]+)$") or full
+                    if string.match(base, "^xfqUI_%d+%.jpg$") then
+                        pcall(function() delfile(full) end)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function LoadIconAsset()
+    local ok, data = pcall(function() return readfile(ICON_PATH) end)
+    if ok and IsJpeg(data) and typeof(writefile) == "function" then
+        local cacheDir = Folder .. "/assets"
+        pcall(function()
+            if typeof(isfolder) == "function" and typeof(makefolder) == "function" and not isfolder(cacheDir) then
+                makefolder(cacheDir)
+            end
+        end)
+        local temp = cacheDir .. "/xfqUI_" .. tostring(math.random(100000, 999999)) .. ".jpg"
+        local wrote = pcall(function() writefile(temp, data) end)
+        if wrote then
+            local aok, id = pcall(function() return getcustomasset(temp) end)
+            if aok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then
+                return tostring(id)
+            end
+        end
+    end
+    local aok, id = pcall(function() return getcustomasset(ICON_PATH) end)
+    if aok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then
+        return tostring(id)
+    end
+    return nil
+end
+
+local function ApplyBallImage(target, asset)
+    if not target or not asset or asset == "" then return end
+    pcall(function()
+        target.Image = asset
+        target.ImageTransparency = 0
+        target.ImageColor3 = Color3.new(1, 1, 1)
+    end)
+    pcall(function()
+        if Content and Content.fromUri then
+            target.ImageContent = Content.fromUri(asset)
+        end
+    end)
+end
+
+ClearIconCache()
+local iconAsset = LoadIconAsset()
+local iconFallback = false
+if not iconAsset then
+    iconAsset = "rbxasset://textures/ui/LuaApp/graphic/player.png"
+    iconFallback = true
+end
 
 local function BuildTheme(h1, h2, h3)
     return {
@@ -116,12 +357,12 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
+pcall(function() player:SetAttribute("HidePvPOffers", true) end)
 local UserInputService = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Window = WindUI:CreateWindow({
-    Title = "国人捐赠HUB",
+    Title = "国人捐赠HUB " .. SCRIPT_VERSION,
     Author = "by.小梦",
     Folder = Folder,
     Size = UDim2.new(0, 620, 0, 460),
@@ -142,7 +383,8 @@ if getgenv then getgenv().AnimeWindow = Window end
 WindUI:SetNotificationLower(true)
 
 task.spawn(function()
-    while not Window or not Window.UIElements or not Window.UIElements.Main do task.wait(0.1) end
+    while (not Window or not Window.UIElements or not Window.UIElements.Main) and IsRunActive() do task.wait(0.1) end
+    if not IsRunActive() then return end
     task.wait(0.6)
     pcall(function() Window:DisableTopbarButtons({"Close", "Minimize", "Fullscreen"}) end)
     pcall(function()
@@ -170,7 +412,7 @@ end)
 local BALL_SIZE = 38
 
 local ballGui = Instance.new("ScreenGui")
-ballGui.Name = "AnimeFloatBall"
+ballGui.Name = RandomName()
 ballGui.ResetOnSpawn = false
 ballGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ballGui.IgnoreGuiInset = true
@@ -178,6 +420,8 @@ pcall(function() ballGui.Parent = game:GetService("CoreGui") end)
 if not ballGui.Parent then
     ballGui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 end
+pcall(function() if getgenv then getgenv().AnimeBall = ballGui end end)
+MarkUI(ballGui)
 
 local ball = Instance.new("ImageLabel")
 ball.Name = "Ball"
@@ -186,10 +430,24 @@ ball.Position = UDim2.new(0, 30, 0.5, -BALL_SIZE / 2)
 ball.BackgroundColor3 = Color3.fromHex("#0f0f1a")
 ball.BackgroundTransparency = 0.05
 ball.Image = iconAsset
+ball.ImageTransparency = 0
+ball.ImageColor3 = Color3.new(1, 1, 1)
 ball.ScaleType = Enum.ScaleType.Crop
 ball.ZIndex = 10
 ball.Active = true
 ball.Parent = ballGui
+ApplyBallImage(ball, iconAsset)
+task.spawn(function()
+    task.wait(0.4)
+    if iconFallback then
+        local retryAsset = LoadIconAsset()
+        if retryAsset then
+            ApplyBallImage(ball, retryAsset)
+        end
+    else
+        ApplyBallImage(ball, iconAsset)
+    end
+end)
 
 local ballCorner = Instance.new("UICorner")
 ballCorner.CornerRadius = UDim.new(1, 0)
@@ -197,8 +455,9 @@ ballCorner.Parent = ball
 
 local stroke = Instance.new("UIStroke")
 stroke.Thickness = 1.5
-stroke.Color = Color3.fromHex("#ff6ec7")
-stroke.Transparency = 0.15
+stroke.ApplyStrokeMode = "Border"
+stroke.Color = Color3.fromHex("#ffffff")
+stroke.Transparency = 0.05
 stroke.Parent = ball
 
 local strokeGrad = Instance.new("UIGradient")
@@ -232,19 +491,23 @@ pulseStroke.Parent = pulseRing
 
 local currentBallSize = BALL_SIZE
 
+local function UpdatePulsePosition()
+    pulseRing.Position = UDim2.new(
+        ball.Position.X.Scale, ball.Position.X.Offset + currentBallSize / 2,
+        ball.Position.Y.Scale, ball.Position.Y.Offset + currentBallSize / 2
+    )
+end
+
 task.spawn(function()
     local t = 0
-    while pulseRing.Parent do
+    while pulseRing.Parent and IsRunActive() do
         local dt = task.wait(0.03)
         t = t + dt
         strokeGrad.Rotation = (t * 60) % 360
         local phase = (t * 1.2) % 1
         local size = currentBallSize + phase * 14
         pulseRing.Size = UDim2.fromOffset(size, size)
-        pulseRing.Position = UDim2.new(
-            ball.Position.X.Scale, ball.Position.X.Offset + currentBallSize / 2,
-            ball.Position.Y.Scale, ball.Position.Y.Offset + currentBallSize / 2
-        )
+        UpdatePulsePosition()
         pulseStroke.Transparency = phase * 0.85
         pulseStroke.Color = Color3.fromHSV(((t * 0.12) % 1), 0.7, 1)
     end
@@ -256,7 +519,7 @@ local clickStartTime, clickStartPos
 local hasDragged = false
 local originalMouseBehavior = UserInputService.MouseBehavior
 
-ball.InputBegan:Connect(function(input)
+TrackConn(ball.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         hasDragged = false
@@ -267,17 +530,18 @@ ball.InputBegan:Connect(function(input)
         originalMouseBehavior = UserInputService.MouseBehavior
         UserInputService.MouseBehavior = Enum.MouseBehavior.Default
     end
-end)
+end))
 
-UserInputService.InputChanged:Connect(function(input)
+TrackConn(UserInputService.InputChanged:Connect(function(input)
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - dragStart
         if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then hasDragged = true end
         ball.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        UpdatePulsePosition()
     end
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
+TrackConn(UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         if dragging then
             dragging = false
@@ -292,10 +556,11 @@ UserInputService.InputEnded:Connect(function(input)
             clickStartPos = nil
         end
     end
-end)
+end))
 
 task.spawn(function()
-    while not Window or not Window.TabModule do task.wait(0.1) end
+    while (not Window or not Window.TabModule) and IsRunActive() do task.wait(0.1) end
+    if not IsRunActive() then return end
     task.wait(0.5)
     local tabModule = Window.TabModule
     local function FixTabs()
@@ -312,7 +577,7 @@ task.spawn(function()
         end
     end
     task.spawn(function()
-        while Window and not Window.Destroyed do
+        while Window and not Window.Destroyed and IsRunActive() do
             task.wait(0.12)
             FixTabs()
         end
@@ -329,21 +594,23 @@ local lblPing = MainTab:Paragraph({ Title = "Ping" })
 local lblJobId = MainTab:Paragraph({ Title = "服务器 ID" })
 
 task.spawn(function()
-    while not lblJobId or not lblJobId.UIElements or not lblJobId.UIElements.Main do task.wait(0.1) end
+    while (not lblJobId or not lblJobId.UIElements or not lblJobId.UIElements.Main) and IsRunActive() do task.wait(0.1) end
+    if not IsRunActive() then return end
     task.wait(0.5)
     if lblJobId.UIElements.Main then
         lblJobId.UIElements.Main.Active = true
-        lblJobId.UIElements.Main.InputBegan:Connect(function(input)
+        TrackConn(lblJobId.UIElements.Main.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 pcall(function() setclipboard(game.JobId) end)
                 WindUI:Notify({ Title = "已复制", Content = "服务器 ID 已复制到剪贴板", Duration = 2 })
             end
-        end)
+        end))
     end
 end)
 
 task.spawn(function()
     while task.wait(0.5) do
+        if not IsRunActive() then break end
         if not player or not player.Parent then break end
         pcall(function()
             local points = player:GetAttribute("Points") or player:GetAttribute("积分")
@@ -406,53 +673,59 @@ end)
 local PlayerTab = Window:Tab({ Title = "角色", Icon = "user" })
 
 local sprintEnabled = false
-RunService.Heartbeat:Connect(function()
+local sprintSavedSpeed = nil
+local sprintMaxSpeed = nil
+
+local function ReadSprintMaxSpeed(hum)
+    local base = 16
+    local bonus = 0
+    pcall(function()
+        local b = hum:GetAttribute("PetBaseWalkSpeed")
+        if b ~= nil then
+            local n = tonumber(b)
+            if n then base = n end
+        end
+        local s = hum:GetAttribute("PetAppliedSpeedBonus")
+        if s == nil then s = player:GetAttribute("PetSpeedBonus") end
+        if s ~= nil then
+            local n = tonumber(s)
+            if n then bonus = n end
+        end
+    end)
+    return base + 7 + bonus
+end
+
+TrackConn(RunService.Heartbeat:Connect(function()
     if not sprintEnabled then return end
     local char = player.Character
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Health > 0 and hum.MoveDirection.Magnitude > 0 then
-        if hum.WalkSpeed ~= 23 then hum.WalkSpeed = 23 end
+    if not hum then return end
+    sprintMaxSpeed = ReadSprintMaxSpeed(hum)
+    if hum.Health > 0 and hum.MoveDirection.Magnitude > 0 then
+        if sprintSavedSpeed == nil then sprintSavedSpeed = hum.WalkSpeed end
+        if hum.WalkSpeed ~= sprintMaxSpeed then hum.WalkSpeed = sprintMaxSpeed end
     end
-end)
+end))
 
 PlayerTab:Toggle({
     Title = "移动加速",
     Default = false,
     Callback = function(state)
         sprintEnabled = state
-        WindUI:Notify({ Title = "移动加速", Content = state and "已开启" or "已关闭", Duration = 2 })
-    end
-})
-
-local noclipEnabled = false
-local noclipConnection = nil
-
-PlayerTab:Toggle({
-    Title = "穿墙",
-    Default = false,
-    Callback = function(state)
-        noclipEnabled = state
         if state then
-            noclipConnection = RunService.Stepped:Connect(function()
-                if not noclipEnabled then return end
-                local char = player.Character
-                if not char then return end
-                for _, part in ipairs(char:GetDescendants()) do
-                    if part:IsA("BasePart") then part.CanCollide = false end
-                end
-            end)
-            WindUI:Notify({ Title = "穿墙", Content = "已开启", Duration = 2 })
+            sprintSavedSpeed = nil
+            sprintMaxSpeed = nil
         else
-            if noclipConnection then noclipConnection:Disconnect() noclipConnection = nil end
             local char = player.Character
             if char then
-                for _, part in ipairs(char:GetDescendants()) do
-                    if part:IsA("BasePart") then part.CanCollide = true end
-                end
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum and sprintSavedSpeed ~= nil then hum.WalkSpeed = sprintSavedSpeed end
             end
-            WindUI:Notify({ Title = "穿墙", Content = "已关闭", Duration = 2 })
+            sprintSavedSpeed = nil
+            sprintMaxSpeed = nil
         end
+        WindUI:Notify({ Title = "移动加速", Content = state and "已开启" or "已关闭", Duration = 2 })
     end
 })
 
@@ -461,88 +734,176 @@ PlayerTab:Button({
     Callback = function() if player.Character then player.Character:BreakJoints() end end
 })
 
-local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
+local function ReadCurrentPoints()
+    local points = nil
+    pcall(function()
+        points = player:GetAttribute("Points") or player:GetAttribute("积分")
+        local ls = player:FindFirstChild("leaderstats")
+        if ls then
+            if ls:FindFirstChild("Points") then points = ls.Points.Value end
+        end
+        local playerGui = player:FindFirstChild("PlayerGui")
+        local hud = playerGui and playerGui:FindFirstChild("HUD")
+        local menus = hud and hud:FindFirstChild("Menus")
+        local takeout = menus and menus:FindFirstChild("Takeout")
+        local rewardPanel = takeout and takeout:FindFirstChild("RewardPanel")
+        local pointsLabel = rewardPanel and rewardPanel:FindFirstChild("PointsLabel")
+        if pointsLabel and pointsLabel.Text then
+            local curPoints = string.match(pointsLabel.Text, "积分：([%d%.]+)")
+            if curPoints then points = curPoints end
+        end
+    end)
+    if points == nil then return nil end
+    return tonumber(points)
+end
 
-local function fireTargets(targets, hrp)
-    for i, v in ipairs(targets) do
+local function FormatPointValue(n)
+    if n == nil then return "0" end
+    if n == math.floor(n) then return tostring(math.floor(n)) end
+    return tostring(math.floor(n * 100 + 0.5) / 100)
+end
+
+local obbyMap = {
+    {Name = "长途跋涉", Region = "LongWalk"},
+    {Name = "简单跑酷", Region = "EazyObby"},
+    {Name = "困难跑酷", Region = "HardObby"},
+    {Name = "极限跑酷", Region = "InsaneObby"},
+    {Name = "玻璃桥", Region = "GlassBridgeChallenge"},
+}
+
+local function claimObbyReward(obbyRegionName)
+    if not IsRunActive() then return end
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    local area = Workspace:FindFirstChild("ObbyArea")
+    if not area then return end
+
+    local targetRegion = area:FindFirstChild(obbyRegionName)
+    if not targetRegion then return WindUI:Notify({ Title = "提示", Content = "地图未加载，请先传送到起点", Duration = 3 }) end
+
+    local startZone = targetRegion:FindFirstChild("StartZone") or targetRegion:FindFirstChild("StartPart")
+    if startZone then
+        local startPart = startZone:IsA("BasePart") and startZone or startZone:FindFirstChildWhichIsA("BasePart", true)
+        if startPart then
+            for _ = 1, 3 do
+                firetouchinterest(hrp, startPart, 0)
+                task.wait(0.1)
+                firetouchinterest(hrp, startPart, 1)
+                task.wait(0.1)
+            end
+            task.wait(0.6)
+        end
+    end
+    if not IsRunActive() then return end
+
+    if obbyRegionName == "LongWalk" then
+        local road = nil
         pcall(function()
-            firetouchinterest(hrp, v, 0)
-            firetouchinterest(hrp, v, 1)
+            local longWalk = area:FindFirstChild("LongWalk")
+            local folder = longWalk and longWalk:FindFirstChild("Folder")
+            if folder then
+                local list = folder:GetChildren()
+                if list then road = list[2] end
+            end
         end)
-        if i % 50 == 0 then task.wait() end
+        if not road then return WindUI:Notify({ Title = "提示", Content = "未找到长途跋涉直路", Duration = 3 }) end
+        local okPivot, pivot = pcall(function() return road:GetPivot() end)
+        local roadPos = okPivot and pivot and pivot.Position or nil
+        if not roadPos then
+            local okPos, pos = pcall(function() return road.Position end)
+            if okPos then roadPos = pos end
+        end
+        if not roadPos then return WindUI:Notify({ Title = "提示", Content = "无法获取直路位置", Duration = 3 }) end
+        hrp.CFrame = CFrame.new(roadPos + Vector3.new(0, 3, 0))
+        task.wait(0.9)
+    end
+    if not IsRunActive() then return end
+
+    local targetPad = nil
+    local padModel = targetRegion:FindFirstChild("ThreePointRewardPad")
+    if padModel then targetPad = padModel:FindFirstChild("RewardPad") end
+    if not targetPad then
+        for _, obj in ipairs(targetRegion:GetDescendants()) do
+            if obj:IsA("BasePart") and string.find(obj.Name, "RewardPad") then targetPad = obj break end
+        end
+    end
+    if not targetPad then return WindUI:Notify({ Title = "提示", Content = "未找到终点版", Duration = 3 }) end
+
+    hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
+    task.wait(0.5)
+    for _ = 1, 3 do
+        firetouchinterest(hrp, targetPad, 0)
+        task.wait(0.1)
+        firetouchinterest(hrp, targetPad, 1)
+        task.wait(0.2)
     end
 end
+
+local function claimDailyRewardChest(hrp)
+    if not IsRunActive() then return false end
+    local area = nil
+    pcall(function() area = Workspace:FindFirstChild("EntertainmentArea") end)
+    if not area then return false end
+    local chest = nil
+    pcall(function() chest = area:FindFirstChild("Points Daily Reward Chest") end)
+    if not chest then return false end
+    local trigger = nil
+    pcall(function() trigger = chest:FindFirstChild("ClaimTrigger") end)
+    if not trigger then return false end
+    local pos = nil
+    pcall(function() pos = trigger.Position end)
+    if not pos then return false end
+    if not IsRunActive() then return false end
+    hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
+    task.wait(0.5)
+    firetouchinterest(hrp, trigger, 0)
+    task.wait(0.1)
+    firetouchinterest(hrp, trigger, 1)
+    task.wait(0.3)
+    return true
+end
+
+local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
 
 PointsTab:Button({
     Title = "一键领积分",
     Callback = function()
         task.spawn(function()
+            if not IsRunActive() then return end
             local char = player.Character
             if not char then return end
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if not hrp then return end
-
-            local pointTargets = {}
-            local rainFolders = {"20Points", "50Points", "100Points", "250Points", "500Points"}
-
-            for _, v in ipairs(Workspace:GetDescendants()) do
-                if v:IsA("BasePart") then
-                    local parentName = v.Parent and v.Parent.Name or ""
-                    local isPoint = false
-                    
-                    if table.find(rainFolders, parentName) then
-                        isPoint = true
-                    elseif parentName == "Points Daily Reward Chest" and v.Name == "ClaimTrigger" then
-                        isPoint = true
-                    elseif parentName == "Items" and v.Name == "Apple" then
-                        isPoint = true
-                    end
-
-                    if isPoint then table.insert(pointTargets, v) end
-                end
+            local beforePoints = ReadCurrentPoints()
+            for i, data in ipairs(obbyMap) do
+                if not IsRunActive() then return end
+                claimObbyReward(data.Region)
+                if i < #obbyMap then task.wait(1.5) end
             end
-
-            if #pointTargets == 0 then
-                WindUI:Notify({ Title = "一键领积分", Content = "当前没有可领取的积分", Duration = 3 })
-                return
+            task.wait(1.5)
+            if not IsRunActive() then return end
+            claimDailyRewardChest(hrp)
+            task.wait(1.2)
+            if not IsRunActive() then return end
+            local afterPoints = ReadCurrentPoints()
+            if beforePoints ~= nil and afterPoints ~= nil then
+                local gain = afterPoints - beforePoints
+                if gain < 0 then gain = 0 end
+                WindUI:Notify({ Title = "一键领积分", Content = "本次增加 +" .. FormatPointValue(gain) .. " 积分", Duration = 4 })
+            else
+                WindUI:Notify({ Title = "一键领积分", Content = "奖励已尝试领取", Duration = 3 })
             end
-
-            fireTargets(pointTargets, hrp)
-            WindUI:Notify({ Title = "一键领积分", Content = "领取完成", Duration = 3 })
         end)
     end
 })
 
 PointsTab:Button({
-    Title = "积分雨收割",
+    Title = "积分雨收割（修复中）",
     Callback = function()
-        task.spawn(function()
-            local char = player.Character
-            if not char then return end
-            local hrp = char:FindFirstChild("HumanoidRootPart")
-            if not hrp then return end
-
-            local pointTargets = {}
-            local rainFolders = {"20Points", "50Points", "100Points", "250Points", "500Points"}
-
-            for _, v in ipairs(Workspace:GetDescendants()) do
-                if v:IsA("BasePart") then
-                    local parentName = v.Parent and v.Parent.Name or ""
-                    
-                    if table.find(rainFolders, parentName) then
-                        table.insert(pointTargets, v)
-                    end
-                end
-            end
-
-            if #pointTargets == 0 then
-                WindUI:Notify({ Title = "积分雨收割", Content = "当前没有积分雨", Duration = 3 })
-                return
-            end
-
-            fireTargets(pointTargets, hrp)
-            WindUI:Notify({ Title = "积分雨收割", Content = "收割完成", Duration = 3 })
-        end)
+        WindUI:Notify({ Title = "积分雨收割", Content = "该功能正在修复中", Duration = 3 })
     end
 })
 
@@ -554,7 +915,7 @@ PointsTab:Button({
         local hrp = char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
 
-        local showArea = workspace:FindFirstChild("ShowArea")
+        local showArea = Workspace:FindFirstChild("ShowArea")
         local nukePlatform = showArea and showArea:FindFirstChild("NukePlatform")
         local secretArea = nukePlatform and nukePlatform:FindFirstChild("SecretArea")
 
@@ -593,7 +954,7 @@ TeleportTab:Button({
         local hrp = char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
 
-        local booths = workspace:FindFirstChild("NewLobby") and workspace.NewLobby:FindFirstChild("Booths")
+        local booths = Workspace:FindFirstChild("NewLobby") and Workspace.NewLobby:FindFirstChild("Booths")
         if not booths then return WindUI:Notify({ Title = "提示", Content = "未找到摊位区域", Duration = 3 }) end
 
         local myBooth = nil
@@ -677,400 +1038,7 @@ for _, group in ipairs(teleportData) do
     end
 end
 
-local ObbyTab = Window:Tab({ Title = "跑酷", Icon = "footprints" })
-
-local bridgeESP = false
-local bridgeConnections = {}
-
-local function colorGlass(glass)
-    if not glass or not glass:IsA("BasePart") then return end
-    local safe = glass:GetAttribute("Safe")
-    local broken = glass:GetAttribute("Broken")
-    if broken then
-        glass.Color = Color3.fromRGB(80, 80, 80)
-        glass.Material = Enum.Material.Glass
-        glass.Transparency = 0.8
-    elseif safe then
-        glass.Color = Color3.fromRGB(0, 255, 0)
-        glass.Material = Enum.Material.Neon
-        glass.Transparency = 0
-    else
-        glass.Color = Color3.fromRGB(255, 0, 0)
-        glass.Material = Enum.Material.Neon
-        glass.Transparency = 0
-    end
-end
-
-local function setupGlassWatch()
-    if not bridgeESP then return end
-    local area = Workspace:FindFirstChild("ObbyArea")
-    if area then
-        local bridge = area:FindFirstChild("GlassBridgeChallenge")
-        if bridge and bridge:FindFirstChild("Rows") then
-            for _, row in ipairs(bridge.Rows:GetChildren()) do
-                for _, glass in ipairs(row:GetChildren()) do
-                    if glass.Name == "LeftGlass" or glass.Name == "RightGlass" then
-                        colorGlass(glass)
-                        local conn1 = glass:GetAttributeChangedSignal("Broken"):Connect(function() colorGlass(glass) end)
-                        local conn2 = glass:GetAttributeChangedSignal("Safe"):Connect(function() colorGlass(glass) end)
-                        table.insert(bridgeConnections, conn1)
-                        table.insert(bridgeConnections, conn2)
-                    end
-                end
-            end
-        end
-    end
-end
-
-Workspace.DescendantAdded:Connect(function(desc)
-    if bridgeESP and (desc.Name == "LeftGlass" or desc.Name == "RightGlass") then
-        task.wait(0.1)
-        colorGlass(desc)
-        local conn1 = desc:GetAttributeChangedSignal("Broken"):Connect(function() colorGlass(desc) end)
-        local conn2 = desc:GetAttributeChangedSignal("Safe"):Connect(function() colorGlass(desc) end)
-        table.insert(bridgeConnections, conn1)
-        table.insert(bridgeConnections, conn2)
-    end
-end)
-
-local function claimObbyReward(obbyRegionName)
-    local char = player.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
-    local area = Workspace:FindFirstChild("ObbyArea")
-    if not area then return end
-
-    local targetRegion = area:FindFirstChild(obbyRegionName)
-    if not targetRegion then return WindUI:Notify({ Title = "提示", Content = "地图未加载，请先传送到起点", Duration = 3 }) end
-
-    local startZone = targetRegion:FindFirstChild("StartZone") or targetRegion:FindFirstChild("StartPart")
-    if startZone then
-        local startPart = startZone:IsA("BasePart") and startZone or startZone:FindFirstChildWhichIsA("BasePart", true)
-        if startPart then
-            for _ = 1, 3 do
-                firetouchinterest(hrp, startPart, 0)
-                task.wait(0.1)
-                firetouchinterest(hrp, startPart, 1)
-                task.wait(0.1)
-            end
-            task.wait(0.5)
-        end
-    end
-
-    local targetPad = nil
-    local padModel = targetRegion:FindFirstChild("ThreePointRewardPad")
-    if padModel then targetPad = padModel:FindFirstChild("RewardPad") end
-    if not targetPad then
-        for _, obj in ipairs(targetRegion:GetDescendants()) do
-            if obj:IsA("BasePart") and string.find(obj.Name, "RewardPad") then targetPad = obj break end
-        end
-    end
-    if not targetPad then return WindUI:Notify({ Title = "提示", Content = "未找到终点版", Duration = 3 }) end
-
-    local dist = (hrp.Position - targetPad.Position).Magnitude
-    if dist > 800 then return WindUI:Notify({ Title = "距离过远", Content = "未找到终点版", Duration = 4 }) end
-
-    hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
-    task.wait(0.3)
-    for _ = 1, 3 do
-        firetouchinterest(hrp, targetPad, 0)
-        task.wait(0.1)
-        firetouchinterest(hrp, targetPad, 1)
-        task.wait(0.2)
-    end
-    WindUI:Notify({ Title = "完成", Content = "奖励已尝试领取", Duration = 3 })
-end
-
-ObbyTab:Section({ Title = "终点领奖" })
-local obbyMap = {
-    {Name = "长途跋涉", Region = "LongWalk"}, {Name = "简单跑酷", Region = "EazyObby"},
-    {Name = "困难跑酷", Region = "HardObby"}, {Name = "极限跑酷", Region = "InsaneObby"},
-    {Name = "玻璃桥", Region = "GlassBridgeChallenge"},
-}
-for _, data in ipairs(obbyMap) do
-    ObbyTab:Button({
-        Title = "领取"..data.Name.."奖励",
-        Callback = function() claimObbyReward(data.Region) end
-    })
-end
-
-ObbyTab:Divider()
-ObbyTab:Toggle({
-    Title = "玻璃桥透视",
-    Default = false,
-    Callback = function(state)
-        bridgeESP = state
-        if state then
-            setupGlassWatch()
-            WindUI:Notify({ Title = "透视", Content = "玻璃桥透视已开启", Duration = 2 })
-        else
-            for _, conn in ipairs(bridgeConnections) do pcall(function() conn:Disconnect() end) end
-            bridgeConnections = {}
-            WindUI:Notify({ Title = "透视", Content = "玻璃桥透视已关闭", Duration = 2 })
-        end
-    end
-})
-
 local MinigameTab = Window:Tab({ Title = "小游戏", Icon = "gamepad-2" })
-
-MinigameTab:Section({ Title = "123木头人" })
-
-local redLightEnabled = false
-local redLightConnection = nil
-
-MinigameTab:Toggle({
-    Title = "123木头人助手",
-    Default = false,
-    Callback = function(state)
-        redLightEnabled = state
-        
-        if state then
-            local savedWalkSpeed = 16
-            local savedJumpPower = 50
-            local isCurrentlyRed = false
-            
-            redLightConnection = RunService.RenderStepped:Connect(function()
-                if not redLightEnabled then return end
-                pcall(function()
-                    local char = player.Character
-                    if not char then return end
-                    local hum = char:FindFirstChildOfClass("Humanoid")
-                    if not hum then return end
-
-                    local playerGui = player:FindFirstChild("PlayerGui")
-                    if not playerGui then return end
-                    
-                    local gameGui = playerGui:FindFirstChild("RedLightGameGui")
-                    if not gameGui then 
-                        if isCurrentlyRed then
-                            isCurrentlyRed = false
-                            hum.WalkSpeed = savedWalkSpeed
-                            hum.JumpPower = savedJumpPower
-                        end
-                        return 
-                    end
-                    
-                    local titleLabel = gameGui:FindFirstChild("Title")
-                    local turnLabel = gameGui:FindFirstChild("Turn")
-                    
-                    local currentText = ""
-                    if titleLabel and titleLabel:IsA("TextLabel") then currentText = titleLabel.Text end
-                    if currentText == "" and turnLabel and turnLabel:IsA("TextLabel") then currentText = turnLabel.Text end
-
-                    local isRed = string.find(currentText, "🟥") or string.find(currentText, "红灯")
-                    
-                    if isRed then
-                        if not isCurrentlyRed then
-                            isCurrentlyRed = true
-                            savedWalkSpeed = hum.WalkSpeed
-                            savedJumpPower = hum.JumpPower
-                            hum.WalkSpeed = 0
-                            hum.JumpPower = 0
-                        end
-                        hum:Move(Vector3.zero)
-                    else
-                        if isCurrentlyRed then
-                            isCurrentlyRed = false
-                            hum.WalkSpeed = savedWalkSpeed
-                            hum.JumpPower = savedJumpPower
-                        end
-                    end
-                end)
-            end)
-            WindUI:Notify({ Title = "123木头人助手", Content = "已开启", Duration = 3 })
-        else
-            if redLightConnection then
-                redLightConnection:Disconnect()
-                redLightConnection = nil
-            end
-            local char = player.Character
-            if char then
-                local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then
-                    hum.WalkSpeed = 16
-                    hum.JumpPower = 50
-                end
-            end
-            WindUI:Notify({ Title = "123木头人助手", Content = "已关闭", Duration = 3 })
-        end
-    end
-})
-
-MinigameTab:Section({ Title = "数学对战" })
-
-local mathAutoEnabled = false
-local mathConnection = nil
-
-MinigameTab:Toggle({
-    Title = "自动秒答",
-    Default = false,
-    Callback = function(state)
-        mathAutoEnabled = state
-        
-        if state then
-            local answerReq = nil
-            task.spawn(function()
-                while not answerReq do
-                    task.wait(1)
-                    local remotes = ReplicatedStorage:FindFirstChild("DataRemotes")
-                    if remotes then
-                        local roulette = remotes:FindFirstChild("RouletteSkill")
-                        if roulette and roulette:FindFirstChild("AnswerRequest") then
-                            answerReq = roulette.AnswerRequest
-                        end
-                    end
-                end
-            end)
-
-            local function solveMath(exprStr)
-                if not exprStr or exprStr == "" then return nil end
-                local cleanExpr = exprStr:gsub("=?", ""):gsub("%s+", "")
-                local loadFunc = loadstring or load
-                if loadFunc then
-                    local func = loadFunc("return " .. cleanExpr)
-                    if func then
-                        local success, result = pcall(func)
-                        if success and tonumber(result) then return math.floor(result) end
-                    end
-                end
-                local a, op, b = cleanExpr:match("(%d+)([%+%-%*%/])(%d+)")
-                if a and op and b then
-                    a, b = tonumber(a), tonumber(b)
-                    if op == "+" then return a + b
-                    elseif op == "-" then return a - b
-                    elseif op == "*" then return a * b
-                    elseif op == "/" then return math.floor(a / b) end
-                end
-                return nil
-            end
-
-            local lastQuestion = ""
-            mathConnection = RunService.Heartbeat:Connect(function()
-                if not mathAutoEnabled then return end
-                pcall(function()
-                    local gui = player:FindFirstChild("PlayerGui")
-                    local minigameGui = gui and gui:FindFirstChild("MinigameGui")
-                    local mathGui = minigameGui and minigameGui:FindFirstChild("MathBattleGui")
-                    
-                    if mathGui and mathGui.Visible then
-                        local panel = mathGui:FindFirstChild("BattlePanel")
-                        local expression = panel and panel:FindFirstChild("Expression")
-                        local answerBox = panel and panel:FindFirstChild("AnswerBox")
-                        
-                        if expression and expression:IsA("TextLabel") and answerBox then
-                            local currentQuestion = expression.Text
-                            if currentQuestion ~= lastQuestion and currentQuestion ~= "" and currentQuestion:find("=") then
-                                lastQuestion = currentQuestion
-                                local answer = solveMath(currentQuestion)
-                                if answer and answerReq then
-                                    pcall(function() answerBox.Text = tostring(answer) end)
-                                    task.wait(0.01)
-                                    pcall(function() answerReq:FireServer(tostring(answer)) end)
-                                end
-                            end
-                        end
-                    else
-                        lastQuestion = ""
-                    end
-                end)
-            end)
-            WindUI:Notify({ Title = "数学自动秒答", Content = "已开启", Duration = 3 })
-        else
-            if mathConnection then
-                mathConnection:Disconnect()
-                mathConnection = nil
-            end
-            WindUI:Notify({ Title = "数学自动秒答", Content = "已关闭", Duration = 3 })
-        end
-    end
-})
-
-MinigameTab:Section({ Title = "扳手腕" })
-
-local armClickEnabled = false
-local armQteEnabled = false
-local armClickConn, armQteConn = nil, nil
-
-MinigameTab:Toggle({
-    Title = "自动点击发力",
-    Default = false,
-    Callback = function(state)
-        armClickEnabled = state
-        if state then
-            local clickReq = nil
-            task.spawn(function()
-                while not clickReq do
-                    task.wait(1)
-                    local remotes = ReplicatedStorage:FindFirstChild("DataRemotes")
-                    if remotes then
-                        local arm = remotes:FindFirstChild("ArmWrestling")
-                        if arm and arm:FindFirstChild("ClickRequest") then clickReq = arm.ClickRequest end
-                    end
-                end
-            end)
-
-            armClickConn = RunService.Heartbeat:Connect(function()
-                if not armClickEnabled or not clickReq then return end
-                pcall(function()
-                    local gui = player:FindFirstChild("PlayerGui")
-                    local minigameGui = gui and gui:FindFirstChild("MinigameGui")
-                    local armGui = minigameGui and minigameGui:FindFirstChild("ArmWrestlingGui")
-                    if armGui and armGui.Visible then
-                        clickReq:FireServer()
-                    end
-                end)
-            end)
-            WindUI:Notify({ Title = "自动点击发力", Content = "已开启", Duration = 3 })
-        else
-            if armClickConn then armClickConn:Disconnect() armClickConn = nil end
-            WindUI:Notify({ Title = "自动点击发力", Content = "已关闭", Duration = 3 })
-        end
-    end
-})
-
-MinigameTab:Toggle({
-    Title = "自动QTE",
-    Default = false,
-    Callback = function(state)
-        armQteEnabled = state
-        if state then
-            local chalRes = nil
-            task.spawn(function()
-                while not chalRes do
-                    task.wait(1)
-                    local remotes = ReplicatedStorage:FindFirstChild("DataRemotes")
-                    if remotes then
-                        local arm = remotes:FindFirstChild("ArmWrestling")
-                        if arm and arm:FindFirstChild("ChallengeResponse") then chalRes = arm.ChallengeResponse end
-                    end
-                end
-            end)
-
-            armQteConn = RunService.Heartbeat:Connect(function()
-                if not armQteEnabled or not chalRes then return end
-                pcall(function()
-                    local gui = player:FindFirstChild("PlayerGui")
-                    local minigameGui = gui and gui:FindFirstChild("MinigameGui")
-                    local armGui = minigameGui and minigameGui:FindFirstChild("ArmWrestlingGui")
-                    if armGui then
-                        local panel = armGui:FindFirstChild("Panel")
-                        local sliderChallenge = panel and panel:FindFirstChild("SliderChallenge")
-                        if sliderChallenge and sliderChallenge.Visible then
-                            chalRes:FireServer()
-                            task.wait(0.3)
-                        end
-                    end
-                end)
-            end)
-            WindUI:Notify({ Title = "自动QTE", Content = "已开启", Duration = 3 })
-        else
-            if armQteConn then armQteConn:Disconnect() armQteConn = nil end
-            WindUI:Notify({ Title = "自动QTE", Content = "已关闭", Duration = 3 })
-        end
-    end
-})
 
 MinigameTab:Section({ Title = "管理员玻璃桥" })
 
@@ -1118,6 +1086,15 @@ local function colorAdminGlass(part)
     part.Transparency = 0.2
 end
 
+if getgenv then
+    TrackCleanup(function()
+        for part, _ in pairs(originalGlassProps) do
+            pcall(function() restoreGlassProps(part) end)
+        end
+        originalGlassProps = {}
+    end)
+end
+
 MinigameTab:Toggle({
     Title = "管理员桥上色",
     Default = false,
@@ -1127,7 +1104,7 @@ MinigameTab:Toggle({
         if state then
             if adminBridgeConn then adminBridgeConn:Disconnect() end
             
-            adminBridgeConn = RunService.Heartbeat:Connect(function()
+            adminBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
                 if not adminBridgeESP then return end
                 pcall(function()
                     local bridge = Workspace:FindFirstChild("GlassBridge")
@@ -1139,7 +1116,7 @@ MinigameTab:Toggle({
                         end
                     end
                 end)
-            end)
+            end))
             WindUI:Notify({ Title = "管理员桥", Content = "已开启", Duration = 3 })
         else
             if adminBridgeConn then
@@ -1165,6 +1142,7 @@ SettingsTab:Slider({
     Callback = function(v)
         currentBallSize = v
         ball.Size = UDim2.fromOffset(v, v)
+        UpdatePulsePosition()
     end,
 })
 
@@ -1184,6 +1162,8 @@ SettingsTab:Dropdown({
 })
 
 SettingsTab:Divider()
+
+local uiNoticeReady = false
 
 local themePresets = {
     ["🌸 樱花粉紫"] = { "#ff6ec7", "#7873f5", "#ff6ec7" },
@@ -1213,7 +1193,9 @@ SettingsTab:Dropdown({
             ColorSequenceKeypoint.new(0.5, Color3.fromHex(preset[2])),
             ColorSequenceKeypoint.new(1, Color3.fromHex(preset[1])),
         })
-        WindUI:Notify({ Title = "🎨 主题", Content = "已切换到 " .. v, Duration = 2 })
+        if uiNoticeReady then
+            WindUI:Notify({ Title = "🎨 主题", Content = "已切换到 " .. v, Duration = 2 })
+        end
     end,
 })
 
@@ -1253,13 +1235,13 @@ SettingsTab:Slider({
 
 SettingsTab:Toggle({
     Title = "毛玻璃效果",
-    Icon = "droplet", Value = true,
+    Icon = "droplet", Default = true,
     Callback = function(v) pcall(function() WindUI:ToggleAcrylic(v) end) end,
 })
 
 SettingsTab:Toggle({
     Title = "窗口透明",
-    Icon = "eye", Value = true,
+    Icon = "eye", Default = true,
     Callback = function(v) pcall(function() Window:ToggleTransparency(v) end) end,
 })
 
@@ -1276,6 +1258,7 @@ SettingsTab:Button({
         ball.Size = UDim2.fromOffset(38, 38)
         ballCorner.CornerRadius = UDim.new(1, 0)
         pulseCorner.CornerRadius = UDim.new(1, 0)
+        UpdatePulsePosition()
 
         strokeGrad.Color = ColorSequence.new({
             ColorSequenceKeypoint.new(0, Color3.fromHex("#ff6ec7")),
@@ -1284,6 +1267,8 @@ SettingsTab:Button({
         })
 
         pcall(function() WindUI:ToggleAcrylic(true) end)
+        pcall(function() Window:SetUIScale(1) end)
+        pcall(function() Window:ToggleTransparency(true) end)
 
         WindUI:Notify({ Title = "🔄 重置", Content = "已恢复默认设置", Duration = 3 })
     end,
@@ -1292,23 +1277,410 @@ SettingsTab:Button({
 Window:SelectTab(1)
 
 task.spawn(function()
+    task.wait(0.5)
+    uiNoticeReady = true
+end)
+
+task.spawn(function()
+    task.wait(0.02)
+    local main = nil
+    pcall(function()
+        if Window and Window.UIElements then main = Window.UIElements.Main end
+    end)
+    if not main or main.Visible then return end
+    local target = nil
+    pcall(function() target = Window.Position end)
+    if not target then return end
+    local xs = target.X.Scale
+    local xo = target.X.Offset
+    local ys = target.Y.Scale
+    local yo = target.Y.Offset
+    local dist = 34
+    pcall(function() main.Position = UDim2.new(xs, xo, ys, yo + dist) end)
+    local t0 = os.clock()
+    local dur = 0.42
+    while os.clock() - t0 < dur do
+        local t = (os.clock() - t0) / dur
+        if t > 1 then t = 1 end
+        local ease = 1 - (1 - t) * (1 - t) * (1 - t)
+        pcall(function() main.Position = UDim2.new(xs, xo, ys, yo + dist * (1 - ease)) end)
+        task.wait(0.012)
+    end
+    pcall(function() main.Position = UDim2.new(xs, xo, ys, yo) end)
+end)
+
+task.spawn(function()
     task.wait(2)
+    if not IsRunActive() then return end
     local hiddenContainer = gethui and gethui() or game:GetService("CoreGui")
-    for _, gui in ipairs(hiddenContainer:GetChildren()) do
-        if gui:IsA("ScreenGui") then
-            local name = gui.Name
-            if string.find(name, "WindUI") or string.find(name, "Anime") then
-                gui.Name = "Setting_" .. math.random(100000, 999999)
+    local function ProcessContainer(container, moveToHidden)
+        if not container then return end
+        for _, gui in ipairs(container:GetChildren()) do
+            if gui:IsA("ScreenGui") then
+                local name = gui.Name or ""
+                if string.find(name, "WindUI") or string.find(name, "Anime") then
+                    if moveToHidden then
+                        pcall(function() gui.Parent = hiddenContainer end)
+                    end
+                    gui.Name = RandomName()
+                    MarkUI(gui)
+                end
             end
         end
     end
+    ProcessContainer(hiddenContainer, false)
     local pGui = player:FindFirstChild("PlayerGui")
-    if pGui then
-        for _, gui in ipairs(pGui:GetChildren()) do
-            if gui:IsA("ScreenGui") and (string.find(gui.Name, "Anime") or gui.Name == "AnimeFloatBall") then
-                gui.Parent = hiddenContainer
-                gui.Name = "Float_" .. math.random(100000, 999999)
-            end
-        end
+    if pGui then ProcessContainer(pGui, true) end
+    local coreGui = game:GetService("CoreGui")
+    if coreGui and coreGui ~= hiddenContainer then
+    ProcessContainer(coreGui, true)
     end
 end)
+
+local alertMuted = false
+local detectedTargets = {}
+local tagLabels = {}
+
+local tagGui = nil
+pcall(function()
+    tagGui = Instance.new("ScreenGui")
+    tagGui.Name = RandomName()
+    tagGui.ResetOnSpawn = false
+    tagGui.IgnoreGuiInset = true
+    tagGui.DisplayOrder = 2147483000
+    tagGui.Parent = game:GetService("CoreGui")
+end)
+if tagGui then MarkUI(tagGui) end
+
+local function GetTagTextColor(role)
+    if role == "创作者" then return Color3.fromRGB(255, 221, 70) end
+    if role == "开发者" then return Color3.fromRGB(255, 92, 244) end
+    return Color3.fromRGB(255, 90, 90)
+end
+
+local CAFE_KEY = "__cafe__"
+local CAFE_KEY2 = "__cafe_line2__"
+local CAFE_TITLE = "__cafe_title__"
+local caffeState = { slots = nil, showPart = nil }
+
+local function ScanCafe()
+    local cafe = nil
+    local showPart = nil
+    local slots = { "", "" }
+    local isEmpty = function(t)
+        return t == "" or t == "None" or t == "nil" or t == "无" or t == "空闲" or t == "空位" or t == "等待中" or t == "招聘中"
+    end
+    local valid = function(t)
+        if isEmpty(t) then return false end
+        if string.find(t, "暂无") or string.find(t, "空位") or string.find(t, "空闲") or string.find(t, "等待") or string.find(t, "招聘") or string.find(t, "None") then return false end
+        return true
+    end
+    pcall(function()
+        local area = Workspace:FindFirstChild("EntertainmentArea")
+        cafe = area and area:FindFirstChild("Small Cafe")
+    end)
+    if not cafe then return slots, nil end
+    pcall(function()
+        showPart = cafe:FindFirstChild("ShowPart")
+    end)
+    pcall(function()
+        if not showPart then return end
+        local front = showPart:FindFirstChild("BaristaDisplay")
+        local back = showPart:FindFirstChild("BaristaDisplayBack")
+        local bars = {}
+        if front then table.insert(bars, front) end
+        if back and #bars == 0 then table.insert(bars, back) end
+        for _, bar in ipairs(bars) do
+            for _, card in ipairs(bar:GetChildren()) do
+                local cn = card.Name or ""
+                local slot = 0
+                if cn == "Card" then slot = 1
+                elseif cn == "Card2" then slot = 2 end
+                if slot ~= 0 then
+                for _, lbl in ipairs(card:GetChildren()) do
+                    local ln = lbl.Name or ""
+                    if string.find(ln, "kerName") then
+                        local ok, txt = pcall(function() return lbl.Text end)
+                        if ok and txt then
+                            local t = tostring(txt)
+                            local trimmed = string.match(t, "^%s*(.-)%s*$") or t
+                            if valid(trimmed) then
+                                slots[slot] = trimmed
+                            end
+                        end
+                    end
+                end
+                end
+            end
+        end
+    end)
+    return slots, showPart
+end
+
+local function EnsureTagLabel(uid, role, big)
+    if not tagGui then return nil end
+    local entry = tagLabels[uid]
+    if not entry then
+        local lbl = nil
+        local fontSize = 15
+        local boxW = 280
+        local boxH = 24
+        if big then
+            fontSize = 18
+            boxW = 360
+            boxH = 30
+        end
+        pcall(function()
+            lbl = Instance.new("TextLabel")
+            lbl.Name = "T" .. tostring(math.random(100000, 999999))
+            lbl.Size = UDim2.new(0, boxW, 0, boxH)
+            lbl.BackgroundTransparency = 1
+            lbl.TextColor3 = GetTagTextColor(role)
+            lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            lbl.TextStrokeTransparency = 0
+            lbl.TextSize = fontSize
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextXAlignment = Enum.TextXAlignment.Center
+            lbl.TextYAlignment = Enum.TextYAlignment.Center
+            lbl.TextWrapped = false
+            lbl.Visible = false
+            lbl.Parent = tagGui
+        end)
+        if not lbl then return nil end
+        entry = { label = lbl, text = "", visible = false }
+        tagLabels[uid] = entry
+    end
+    return entry
+end
+
+local function ProjectTagPoint(cam, pos)
+    local r1, r2, r3 = nil, nil, nil
+    pcall(function()
+        r1, r2, r3 = cam:WorldToScreenPoint(pos)
+    end)
+    if r1 == nil then
+        pcall(function()
+            r1, r2, r3 = cam:WorldToViewportPoint(pos)
+        end)
+    end
+    if r1 == nil then return nil end
+    local x, y, depth = nil, nil, nil
+    if typeof(r1) == "number" then
+        x = r1
+        if typeof(r2) == "number" then y = r2 end
+        if typeof(r3) == "number" then depth = r3 end
+    else
+        pcall(function()
+            if r1.X ~= nil then
+                x = r1.X
+                y = r1.Y
+                depth = r1.Z
+            else
+                x = r1[1]
+                y = r1[2]
+                depth = r1[3]
+            end
+            if depth == nil and typeof(r2) == "number" then depth = r2 end
+        end)
+    end
+    if typeof(x) ~= "number" or typeof(y) ~= "number" then return nil end
+    local vp = nil
+    pcall(function() vp = cam.ViewportSize end)
+    if vp and typeof(vp.X) == "number" and typeof(vp.Y) == "number" then
+        if math.abs(x) <= 1.5 and math.abs(y) <= 1.5 then
+            if x < 0 or y < 0 then
+                x = (x * 0.5 + 0.5) * vp.X
+                y = (0.5 - y * 0.5) * vp.Y
+            else
+                x = x * vp.X
+                y = y * vp.Y
+            end
+        end
+    end
+    return x, y, depth, vp
+end
+
+local function NotifyIdentityAlert(hits)
+    local info = {
+        Title = "⚠️ 身份检测提醒",
+        Text = "检测到 " .. table.concat(hits, "、") .. " 在线，请低调使用 🙊",
+        Duration = 5,
+        Buttons = {
+            {
+                Text = "不再提醒",
+                ButtonType = Enum.NotificationButtonType.Primary,
+                OnActivated = function()
+                    alertMuted = true
+                end
+            }
+        }
+    }
+    local ok = pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", info)
+    end)
+    if not ok then
+        pcall(function()
+            game:GetService("GuiService"):SendNotification(info)
+        end)
+    end
+end
+
+TrackConn(RunService.RenderStepped:Connect(function()
+    if not tagGui or not tagGui.Parent then return end
+    local cam = nil
+    pcall(function() cam = Workspace.CurrentCamera end)
+    if not cam then return end
+    local active = {}
+    for uid, info in pairs(detectedTargets) do
+        local char = nil
+        pcall(function() char = info.player and info.player.Character end)
+        local hrp = nil
+        pcall(function() hrp = char and char:FindFirstChild("HumanoidRootPart") end)
+        if hrp then
+            local headPos = nil
+            pcall(function() headPos = hrp.Position + Vector3.new(0, 4.6, 0) end)
+            if headPos then
+                local x, y, depth, vp = ProjectTagPoint(cam, headPos)
+                local onScreen = x ~= nil and y ~= nil
+                if onScreen and depth ~= nil and depth < 0 then onScreen = false end
+                if onScreen and vp then
+                    if x < -120 or x > vp.X + 120 or y < -40 or y > vp.Y + 40 then onScreen = false end
+                end
+                if onScreen then
+                    local entry = EnsureTagLabel(uid, info.role, false)
+                    if entry then
+                        local desired = info.name .. "[" .. info.role .. "]"
+                        if entry.text ~= desired then
+                            entry.text = desired
+                            pcall(function() entry.label.Text = desired end)
+                            pcall(function() entry.label.TextColor3 = GetTagTextColor(info.role) end)
+                        end
+                        if not entry.visible then
+                            entry.visible = true
+                            pcall(function() entry.label.Visible = true end)
+                        end
+                        pcall(function() entry.label.Position = UDim2.new(0, x - 140, 0, y - 30) end)
+                        active[uid] = true
+                    end
+                end
+            end
+        end
+    end
+    if caffeState and caffeState.showPart then
+        local cafePos = nil
+        pcall(function() cafePos = caffeState.showPart.Position + Vector3.new(0, 5, 0) end)
+        if cafePos then
+            local x, y, depth, vp = ProjectTagPoint(cam, cafePos)
+            local onScreen = x ~= nil and y ~= nil
+            if onScreen and depth ~= nil and depth < 0 then onScreen = false end
+            if onScreen and vp then
+                if x < -120 or x > vp.X + 120 or y < -40 or y > vp.Y + 40 then onScreen = false end
+            end
+            if onScreen then
+                local slot1 = caffeState.slots and caffeState.slots[1] or ""
+                local slot2 = caffeState.slots and caffeState.slots[2] or ""
+                local lines = {
+                    { key = CAFE_TITLE, text = "咖啡厅:", yoff = -98, color = Color3.fromRGB(255, 255, 255) },
+                    { key = CAFE_KEY, text = "1号主理人 " .. (slot1 == "" and "[无人]" or slot1), yoff = -66, color = slot1 == "" and Color3.fromRGB(90, 255, 130) or Color3.fromRGB(255, 80, 80) },
+                    { key = CAFE_KEY2, text = "2号主理人 " .. (slot2 == "" and "[无人]" or slot2), yoff = -34, color = slot2 == "" and Color3.fromRGB(90, 255, 130) or Color3.fromRGB(255, 80, 80) },
+                }
+                for _, ln in ipairs(lines) do
+                    local entry = EnsureTagLabel(ln.key, "cafe", true)
+                    if entry then
+                        if entry.text ~= ln.text then
+                            entry.text = ln.text
+                            pcall(function() entry.label.Text = ln.text end)
+                            pcall(function() entry.label.TextColor3 = ln.color end)
+                        end
+                        if not entry.visible then
+                            entry.visible = true
+                            pcall(function() entry.label.Visible = true end)
+                        end
+                        pcall(function() entry.label.Position = UDim2.new(0, x - 180, 0, y + ln.yoff) end)
+                        active[ln.key] = true
+                    end
+                end
+            end
+        end
+    end
+    for uid, entry in pairs(tagLabels) do
+        if not active[uid] and entry.visible then
+            entry.visible = false
+            pcall(function() entry.label.Visible = false end)
+        end
+    end
+end))
+
+task.spawn(function()
+    local lastKey = ""
+    local lastNotifyAt = 0
+    local lastPlaceId = nil
+    while Window and not Window.Destroyed and IsRunActive() do
+        if getgenv and getgenv().AnimeWindow ~= Window then break end
+        local placeId = nil
+        pcall(function() placeId = game.PlaceId end)
+        if placeId ~= lastPlaceId then
+            lastPlaceId = placeId
+            alertMuted = false
+            lastKey = ""
+            lastNotifyAt = 0
+            detectedTargets = {}
+        end
+        local hits = {}
+        local newTargets = {}
+        pcall(function()
+            local playersService = game:GetService("Players")
+            local localId = nil
+            pcall(function() localId = playersService.LocalPlayer.UserId end)
+            local list = playersService:GetChildren()
+            if list then
+                for _, p in ipairs(list) do
+                    local uid = nil
+                    pcall(function() uid = p.UserId end)
+                    if uid ~= nil and uid ~= localId then
+                        local key = nil
+                        local isSuper = false
+                        pcall(function() key = p:GetAttribute("SelectedTitleKey") end)
+                        pcall(function() isSuper = p:GetAttribute("HasSuperAdmin") == true end)
+                        local role = nil
+                        if key == "Creator" then
+                            role = "创作者"
+                        elseif key == "Developer" then
+                            role = "开发者"
+                        elseif key == "SuperAdmin" or isSuper then
+                            role = "超级管理员"
+                        end
+                        if role then
+                            local dname = nil
+                            pcall(function() dname = p.DisplayName end)
+                            if dname == nil or dname == "" then
+                                pcall(function() dname = p.Name end)
+                            end
+                            local nm = tostring(dname or "?")
+                            newTargets[uid] = { role = role, name = nm, player = p }
+                            table.insert(hits, role .. "「" .. nm .. "」")
+                        end
+                    end
+                end
+            end
+        end)
+        detectedTargets = newTargets
+        local cname, cshow = ScanCafe()
+        caffeState = { slots = cname, showPart = cshow }
+        if not alertMuted and #hits > 0 then
+            table.sort(hits)
+            local hitKey = table.concat(hits, "|")
+            local now = os.clock()
+            if hitKey ~= lastKey or now - lastNotifyAt >= 5 then
+                NotifyIdentityAlert(hits)
+                lastKey = hitKey
+                lastNotifyAt = now
+            end
+        elseif #hits == 0 then
+            lastKey = ""
+        end
+        task.wait(0.5)
+    end
+end)
+
+print("[grjz] " .. SCRIPT_VERSION .. " 执行成功")
