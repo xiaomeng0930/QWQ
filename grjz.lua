@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "1.0.35"
+local SCRIPT_VERSION = "1.0.36"
 local RUN_ID = {}
 
 local function RandomName()
@@ -84,6 +84,10 @@ local function CleanOldUI()
     pcall(function()
         local B = getgenv and getgenv().AnimeBall
         if B and B.Parent then B:Destroy() end
+    end)
+    pcall(function()
+        local W = getgenv and getgenv().AnimeWindow
+        if W and W.Destroy and not W.Destroyed then W:Destroy() end
     end)
     pcall(function()
         if getgenv then
@@ -386,6 +390,7 @@ task.spawn(function()
     while (not Window or not Window.UIElements or not Window.UIElements.Main) and IsRunActive() do task.wait(0.1) end
     if not IsRunActive() then return end
     task.wait(0.6)
+    if not IsRunActive() then return end
     pcall(function() Window:DisableTopbarButtons({"Close", "Minimize", "Fullscreen"}) end)
     pcall(function()
         local bg = Window.UIElements.Main:FindFirstChild("Background")
@@ -439,6 +444,7 @@ ball.Parent = ballGui
 ApplyBallImage(ball, iconAsset)
 task.spawn(function()
     task.wait(0.4)
+    if not IsRunActive() then return end
     if iconFallback then
         local retryAsset = LoadIconAsset()
         if retryAsset then
@@ -562,6 +568,7 @@ task.spawn(function()
     while (not Window or not Window.TabModule) and IsRunActive() do task.wait(0.1) end
     if not IsRunActive() then return end
     task.wait(0.5)
+    if not IsRunActive() then return end
     local tabModule = Window.TabModule
     local function FixTabs()
         if not tabModule or not tabModule.Tabs then return end
@@ -597,6 +604,7 @@ task.spawn(function()
     while (not lblJobId or not lblJobId.UIElements or not lblJobId.UIElements.Main) and IsRunActive() do task.wait(0.1) end
     if not IsRunActive() then return end
     task.wait(0.5)
+    if not IsRunActive() then return end
     if lblJobId.UIElements.Main then
         lblJobId.UIElements.Main.Active = true
         TrackConn(lblJobId.UIElements.Main.InputBegan:Connect(function(input)
@@ -729,6 +737,23 @@ PlayerTab:Toggle({
     end
 })
 
+if getgenv then
+    TrackCleanup(function()
+        pcall(function()
+            if sprintEnabled then
+                local char = player.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum and sprintSavedSpeed ~= nil then hum.WalkSpeed = sprintSavedSpeed end
+                end
+            end
+        end)
+        sprintEnabled = false
+        sprintSavedSpeed = nil
+        sprintMaxSpeed = nil
+    end)
+end
+
 PlayerTab:Button({
     Title = "重置角色",
     Callback = function() if player.Character then player.Character:BreakJoints() end end
@@ -789,6 +814,7 @@ local function claimObbyReward(obbyRegionName)
         local startPart = startZone:IsA("BasePart") and startZone or startZone:FindFirstChildWhichIsA("BasePart", true)
         if startPart then
             for _ = 1, 3 do
+                if not IsRunActive() then return end
                 firetouchinterest(hrp, startPart, 0)
                 task.wait(0.1)
                 firetouchinterest(hrp, startPart, 1)
@@ -834,7 +860,9 @@ local function claimObbyReward(obbyRegionName)
 
     hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
     task.wait(0.5)
+    if not IsRunActive() then return end
     for _ = 1, 3 do
+        if not IsRunActive() then return end
         firetouchinterest(hrp, targetPad, 0)
         task.wait(0.1)
         firetouchinterest(hrp, targetPad, 1)
@@ -859,6 +887,7 @@ local function claimDailyRewardChest(hrp)
     if not IsRunActive() then return false end
     hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
     task.wait(0.5)
+    if not IsRunActive() then return false end
     firetouchinterest(hrp, trigger, 0)
     task.wait(0.1)
     firetouchinterest(hrp, trigger, 1)
@@ -910,6 +939,7 @@ PointsTab:Button({
 PointsTab:Button({
     Title = "解锁秘密基地成就",
     Callback = function()
+        if not IsRunActive() then return end
         local char = player.Character
         if not char then return end
         local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -933,13 +963,17 @@ PointsTab:Button({
 
         hrp.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 3, 0))
         task.wait(0.5)
+        if not IsRunActive() then return end
         for _ = 1, 5 do
+            if not IsRunActive() then return end
             firetouchinterest(hrp, targetPart, 0)
             task.wait(0.1)
             firetouchinterest(hrp, targetPart, 1)
             task.wait(0.2)
         end
-        WindUI:Notify({ Title = "完成", Content = "已尝试触发秘密基地成就", Duration = 3 })
+        if IsRunActive() then
+            WindUI:Notify({ Title = "完成", Content = "已尝试触发秘密基地成就", Duration = 3 })
+        end
     end
 })
 
@@ -1278,11 +1312,13 @@ Window:SelectTab(1)
 
 task.spawn(function()
     task.wait(0.5)
+    if not IsRunActive() then return end
     uiNoticeReady = true
 end)
 
 task.spawn(function()
     task.wait(0.02)
+    if not IsRunActive() then return end
     local main = nil
     pcall(function()
         if Window and Window.UIElements then main = Window.UIElements.Main end
@@ -1300,6 +1336,7 @@ task.spawn(function()
     local t0 = os.clock()
     local dur = 0.42
     while os.clock() - t0 < dur do
+        if not IsRunActive() then break end
         local t = (os.clock() - t0) / dur
         if t > 1 then t = 1 end
         local ease = 1 - (1 - t) * (1 - t) * (1 - t)
@@ -1315,7 +1352,9 @@ task.spawn(function()
     local hiddenContainer = gethui and gethui() or game:GetService("CoreGui")
     local function ProcessContainer(container, moveToHidden)
         if not container then return end
+        if not IsRunActive() then return end
         for _, gui in ipairs(container:GetChildren()) do
+            if not IsRunActive() then return end
             if gui:IsA("ScreenGui") then
                 local name = gui.Name or ""
                 if string.find(name, "WindUI") or string.find(name, "Anime") then
