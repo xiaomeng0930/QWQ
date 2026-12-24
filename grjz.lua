@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "1.0.36"
+local SCRIPT_VERSION = "1.0.45"
 local RUN_ID = {}
 
 local function RandomName()
@@ -1074,8 +1074,6 @@ end
 
 local MinigameTab = Window:Tab({ Title = "小游戏", Icon = "gamepad-2" })
 
-MinigameTab:Section({ Title = "管理员玻璃桥" })
-
 local adminBridgeESP = false
 local adminBridgeConn = nil
 local originalGlassProps = {}
@@ -1128,6 +1126,153 @@ if getgenv then
         originalGlassProps = {}
     end)
 end
+
+local armWrestlingEnabled = false
+local armWrestlingConns = {}
+local armWrestlingSkill = nil
+local armWrestlingSent = false
+local armWrestlingLastFire = 0
+
+local function StopArmWrestling()
+    armWrestlingEnabled = false
+    for _, conn in ipairs(armWrestlingConns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    armWrestlingConns = {}
+    armWrestlingSkill = nil
+    armWrestlingSent = false
+    armWrestlingLastFire = 0
+end
+
+TrackCleanup(StopArmWrestling)
+
+MinigameTab:Toggle({
+    Title = "自动掰手腕",
+    Default = false,
+    Callback = function(state)
+        StopArmWrestling()
+        if not state then
+            WindUI:Notify({ Title = "自动掰手腕", Content = "已关闭", Duration = 2 })
+            return
+        end
+
+        armWrestlingEnabled = true
+        if not IsRunActive() then
+            armWrestlingEnabled = false
+            return
+        end
+
+        task.spawn(function()
+            local ReplicatedStorage = game:GetService("ReplicatedStorage")
+            local ok, timing = pcall(function()
+                return require(ReplicatedStorage:WaitForChild("TugOfWarSkillTiming"))
+            end)
+            if not ok or not timing or not armWrestlingEnabled or not IsRunActive() then
+                armWrestlingEnabled = false
+                if not ok then
+                    WindUI:Notify({ Title = "自动掰手腕", Content = "缺少 TugOfWarSkillTiming", Duration = 3 })
+                end
+                return
+            end
+
+            local remote = ReplicatedStorage.DataRemotes.ArmWrestling
+            local roundState = remote:WaitForChild("RoundState")
+            local clickRequest = remote:WaitForChild("ClickRequest")
+
+            local function getAngle(skill, time)
+                return timing.Position(skill, time)
+            end
+
+            local function isHit(skill, time)
+                return timing.Hit(skill, getAngle(skill, time))
+            end
+
+            local function refineHit(skill, lo, hi)
+                if isHit(skill, lo) then return lo end
+                for _ = 1, 18 do
+                    local mid = (lo + hi) / 2
+                    if isHit(skill, mid) then
+                        hi = mid
+                    else
+                        lo = mid
+                    end
+                end
+                return hi
+            end
+
+            local function scanHit(skill, now, horizon, step)
+                local t = now
+                while t < horizon do
+                    if isHit(skill, t) then
+                        local lo = t - step
+                        if lo < now then lo = now end
+                        return refineHit(skill, lo, t)
+                    end
+                    t += step
+                end
+                return nil
+            end
+
+            local function findNextHit(skill, now)
+                local horizon = now + 0.3
+                local hit = scanHit(skill, now, horizon, 0.003)
+                if hit then return hit end
+                return scanHit(skill, now, horizon, 0.0004)
+            end
+
+            if not armWrestlingEnabled or not IsRunActive() then return end
+
+            table.insert(armWrestlingConns, roundState.OnClientEvent:Connect(function(data)
+                if not armWrestlingEnabled or not IsRunActive() then return end
+                if type(data) ~= "table" then return end
+
+                if type(data.skillCheck) == "table" and type(data.skillCheck.Id) == "number" then
+                    if armWrestlingSkill and armWrestlingSkill.Id ~= data.skillCheck.Id then
+                        armWrestlingSent = false
+                    end
+                    armWrestlingSkill = data.skillCheck
+                else
+                    armWrestlingSkill = nil
+                    armWrestlingSent = false
+                end
+            end))
+
+            table.insert(armWrestlingConns, RunService.PreRender:Connect(function()
+                if not armWrestlingEnabled or not IsRunActive() then return end
+                local skill = armWrestlingSkill
+                if not skill then return end
+                if armWrestlingSent and (os.clock() - armWrestlingLastFire) > 1.2 then
+                    armWrestlingSent = false
+                end
+                if armWrestlingSent then return end
+
+                local now = Workspace:GetServerTimeNow()
+                if now < skill.Start then return end
+
+                if isHit(skill, now) then
+                    armWrestlingSent = true
+                    armWrestlingLastFire = os.clock()
+                    clickRequest:FireServer(skill.Id, now, getAngle(skill, now))
+                    return
+                end
+
+                local hitTime = findNextHit(skill, now)
+                if hitTime then
+                    local delay = hitTime - now
+                    if delay <= 0.08 then
+                        local submitTime = hitTime
+                        local angle = getAngle(skill, submitTime)
+                        armWrestlingSent = true
+                        armWrestlingLastFire = os.clock()
+                        clickRequest:FireServer(skill.Id, submitTime, angle)
+                    end
+                end
+            end))
+
+            WindUI:Notify({ Title = "自动掰手腕", Content = "已开启", Duration = 2 })
+        end)
+    end
+})
 
 MinigameTab:Toggle({
     Title = "管理员桥上色",
@@ -1195,91 +1340,7 @@ SettingsTab:Dropdown({
     end,
 })
 
-SettingsTab:Divider()
-
 local uiNoticeReady = false
-
-local themePresets = {
-    ["🌸 樱花粉紫"] = { "#ff6ec7", "#7873f5", "#ff6ec7" },
-    ["🌊 海洋蓝青"] = { "#00d4ff", "#0066ff", "#00d4ff" },
-    ["🍀 森林翠绿"] = { "#4ade80", "#16a34a", "#4ade80" },
-    ["🌙 魔法深紫"] = { "#b57edc", "#6a0dad", "#b57edc" },
-    ["🔥 火焰红橙"] = { "#ff4500", "#ffb347", "#ff4500" },
-    ["❄️ 冷淡白灰"] = { "#e0e0e0", "#888888", "#cccccc" },
-    ["🌌 赛博霓虹"] = { "#ff0055", "#00f5ff", "#ff00ff" },
-    ["🍊 日落橙黄"] = { "#ff8c42", "#ffd23f", "#ff8c42" },
-    ["🍇 葡萄深紫"] = { "#a855f7", "#6b21a8", "#a855f7" },
-    ["💚 薄荷绿" ] = { "#34d399", "#059669", "#34d399" },
-}
-
-SettingsTab:Dropdown({
-    Title = "主题预设",
-    Icon = "palette",
-    Values = { "🌸 樱花粉紫", "🌊 海洋蓝青", "🍀 森林翠绿", "🌙 魔法深紫", "🔥 火焰红橙", "❄️ 冷淡白灰", "🌌 赛博霓虹", "🍊 日落橙黄", "🍇 葡萄深紫", "💚 薄荷绿" },
-    Value = "🌸 樱花粉紫",
-    Callback = function(v)
-        local preset = themePresets[v]
-        if not preset then return end
-        WindUI.Themes["AnimeGlass"] = BuildTheme(preset[1], preset[2], preset[3])
-        WindUI:SetTheme("AnimeGlass")
-        strokeGrad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromHex(preset[1])),
-            ColorSequenceKeypoint.new(0.5, Color3.fromHex(preset[2])),
-            ColorSequenceKeypoint.new(1, Color3.fromHex(preset[1])),
-        })
-        if uiNoticeReady then
-            WindUI:Notify({ Title = "🎨 主题", Content = "已切换到 " .. v, Duration = 2 })
-        end
-    end,
-})
-
-SettingsTab:Divider()
-
-SettingsTab:Slider({
-    Title = "元素透明度",
-    Icon = "blend",
-    Value = { Min = 0, Max = 0.95, Default = 0.88 },
-    Step = 0.01,
-    Callback = function(v)
-        WindUI.Themes["AnimeGlass"].ElementBackgroundTransparency = v
-        WindUI.Themes["AnimeGlass"].PanelBackgroundTransparency = math.min(v + 0.06, 0.98)
-        WindUI.Themes["AnimeGlass"].LabelBackgroundTransparency = math.min(v + 0.02, 0.98)
-        WindUI:SetTheme("AnimeGlass")
-    end,
-})
-
-SettingsTab:Slider({
-    Title = "面板透明度",
-    Icon = "layers",
-    Value = { Min = 0, Max = 0.98, Default = 0.94 },
-    Step = 0.01,
-    Callback = function(v)
-        WindUI.Themes["AnimeGlass"].PanelBackgroundTransparency = v
-        WindUI:SetTheme("AnimeGlass")
-    end,
-})
-
-SettingsTab:Slider({
-    Title = "整体缩放",
-    Icon = "maximize",
-    Value = { Min = 0.5, Max = 1.5, Default = 1 },
-    Step = 0.05,
-    Callback = function(v) pcall(function() Window:SetUIScale(v) end) end,
-})
-
-SettingsTab:Toggle({
-    Title = "毛玻璃效果",
-    Icon = "droplet", Default = true,
-    Callback = function(v) pcall(function() WindUI:ToggleAcrylic(v) end) end,
-})
-
-SettingsTab:Toggle({
-    Title = "窗口透明",
-    Icon = "eye", Default = true,
-    Callback = function(v) pcall(function() Window:ToggleTransparency(v) end) end,
-})
-
-SettingsTab:Divider()
 
 SettingsTab:Button({
     Title = "恢复默认设置",
@@ -1542,24 +1603,39 @@ end
 local function NotifyIdentityAlert(hits)
     local info = {
         Title = "⚠️ 身份检测提醒",
-        Text = "检测到 " .. table.concat(hits, "、") .. " 在线，请低调使用 🙊",
-        Duration = 5,
+        Text = "检测到 " .. table.concat(hits, "、") .. " 在此服务器，请低调使用",
+        Duration = 6,
         Buttons = {
             {
                 Text = "不再提醒",
-                ButtonType = Enum.NotificationButtonType.Primary,
-                OnActivated = function()
+                Callback = function()
                     alertMuted = true
+                    notifiedUids = {}
                 end
             }
         }
     }
-    local ok = pcall(function()
+    local sent = false
+    pcall(function()
         game:GetService("StarterGui"):SetCore("SendNotification", info)
+        sent = true
     end)
-    if not ok then
+    if not sent then
         pcall(function()
-            game:GetService("GuiService"):SendNotification(info)
+            WindUI:Notify({
+                Title = "⚠️ 身份检测提醒",
+                Content = "检测到 " .. table.concat(hits, "、") .. " 在此服务器，请低调使用",
+                Duration = 6,
+                Buttons = {
+                    {
+                        Title = "不再提醒",
+                        Callback = function()
+                            alertMuted = true
+                            notifiedUids = {}
+                        end
+                    }
+                }
+            })
         end)
     end
 end
@@ -1657,13 +1733,14 @@ task.spawn(function()
     while Window and not Window.Destroyed and IsRunActive() do
         if getgenv and getgenv().AnimeWindow ~= Window then break end
         local placeId = nil
-        pcall(function() placeId = game.PlaceId end)
+        pcall(function() placeId = game.JobId .. "|" .. tostring(game.PlaceId) end)
         if placeId ~= lastPlaceId then
             lastPlaceId = placeId
             alertMuted = false
             lastKey = ""
             lastNotifyAt = 0
             detectedTargets = {}
+            notifiedUids = {}
         end
         local hits = {}
         local newTargets = {}
@@ -1697,7 +1774,7 @@ task.spawn(function()
                             end
                             local nm = tostring(dname or "?")
                             newTargets[uid] = { role = role, name = nm, player = p }
-                            table.insert(hits, role .. "「" .. nm .. "」")
+                            table.insert(hits, { uid = uid, text = role .. "「" .. nm .. "」" })
                         end
                     end
                 end
@@ -1707,16 +1784,17 @@ task.spawn(function()
         local cname, cshow = ScanCafe()
         caffeState = { slots = cname, showPart = cshow }
         if not alertMuted and #hits > 0 then
-            table.sort(hits)
-            local hitKey = table.concat(hits, "|")
-            local now = os.clock()
-            if hitKey ~= lastKey or now - lastNotifyAt >= 5 then
-                NotifyIdentityAlert(hits)
-                lastKey = hitKey
-                lastNotifyAt = now
+            local freshHits = {}
+            for _, hit in ipairs(hits) do
+                if not notifiedUids[hit.uid] then
+                    notifiedUids[hit.uid] = true
+                    table.insert(freshHits, hit.text)
+                end
             end
-        elseif #hits == 0 then
-            lastKey = ""
+            if #freshHits > 0 then
+                table.sort(freshHits)
+                NotifyIdentityAlert(freshHits)
+            end
         end
         task.wait(0.5)
     end
