@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "1.0.70"
+local SCRIPT_VERSION = "1.2.9"
 local RUN_ID = {}
 
 local function RandomName()
@@ -414,6 +414,383 @@ task.spawn(function()
     end)
 end)
 
+do
+local BADGE_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/Roblox_Verified_Badge.png"
+local BADGE_PATH = Folder .. "/verified_badge.png"
+
+local function IsPng(data)
+    return typeof(data) == "string" and #data > 100 and data:sub(1, 8) == string.char(137) .. "PNG\r\n" .. string.char(26) .. "\n"
+end
+
+local function DownloadBadge()
+    local ok, data = pcall(function()
+        if syn and syn.request then
+            local res = syn.request({ Url = BADGE_URL, Method = "GET" })
+            return res and res.Body
+        elseif http_request then
+            local res = http_request({ Url = BADGE_URL, Method = "GET" })
+            return res and res.Body
+        else
+            return game:HttpGet(BADGE_URL)
+        end
+    end)
+    if ok and IsPng(data) then
+        if typeof(writefile) == "function" then pcall(writefile, BADGE_PATH, data) end
+        return data
+    end
+    return nil
+end
+
+local function LoadVerifiedBadgeAsset()
+    if typeof(readfile) == "function" and typeof(isfile) == "function" then
+        if not isfile(BADGE_PATH) then
+            DownloadBadge()
+        else
+            local ok, old = pcall(function() return readfile(BADGE_PATH) end)
+            if not ok or not IsPng(old) then
+                pcall(function()
+                    if typeof(delfile) == "function" then delfile(BADGE_PATH) end
+                end)
+                DownloadBadge()
+            end
+        end
+    else
+        DownloadBadge()
+    end
+    if typeof(getcustomasset) == "function" then
+        local ok, id = pcall(getcustomasset, BADGE_PATH)
+        if ok and id ~= nil and tostring(id) ~= "" and tostring(id) ~= "nil" then return tostring(id) end
+    end
+    return nil
+end
+
+local function FindUserLabelPair()
+    local mainGui = Window and Window.UIElements and Window.UIElements.Main
+    if not mainGui then return nil, nil end
+    local scanRoot = mainGui
+    local anc = mainGui.Parent
+    while anc do
+        if anc:IsA("ScreenGui") then scanRoot = anc break end
+        anc = anc.Parent
+    end
+    local disp, uname = nil, nil
+    local ok, desc = pcall(function() return scanRoot:GetDescendants() end)
+    if ok and desc then
+        for _, d in ipairs(desc) do
+            if d:IsA("TextLabel") then
+                if not disp and d.Name == "DisplayName" then disp = d end
+                if not uname and d.Name == "UserName" then uname = d end
+            end
+        end
+        if not disp or not uname then
+            for _, d in ipairs(desc) do
+                if d:IsA("TextLabel") then
+                    local txt = tostring(d.Text or "")
+                    if not disp and txt == tostring(player.DisplayName) then disp = d end
+                    if not uname and txt == tostring(player.Name) then uname = d end
+                end
+            end
+        end
+    end
+    return disp, uname
+end
+
+local function FindCardFromLabel(lbl)
+    local p = lbl and lbl.Parent
+    for _ = 1, 8 do
+        if not p then break end
+        if p:IsA("TextButton") then return p end
+        p = p.Parent
+    end
+    return lbl and lbl.Parent or nil
+end
+
+local function AddUserVerifiedBadge()
+    local card, nameLabel = nil, nil
+    for _ = 1, 80 do
+        if not IsRunActive() then return end
+        local disp = FindUserLabelPair()
+        if disp then
+            nameLabel = disp
+            card = FindCardFromLabel(disp)
+        end
+        if card and nameLabel then break end
+        task.wait(0.1)
+    end
+    if not card or not nameLabel then return end
+    if card:FindFirstChild("VerifiedBadge") then return end
+    local asset = LoadVerifiedBadgeAsset()
+    if not asset then return end
+    local function getTextWidth(lbl)
+        local txt = tostring(lbl.Text or "")
+        local raw = lbl:GetAttribute("GrjzRawText")
+        if typeof(raw) == "string" and raw ~= "" then
+            txt = raw
+        else
+            txt = txt:gsub("<[^>]->", "")
+            txt = txt:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
+        end
+        if lbl.TextFits == false and lbl.AbsoluteSize.X and lbl.AbsoluteSize.X > 1 then
+            return lbl.AbsoluteSize.X
+        end
+        local measured = nil
+        local okAsync, size = pcall(function()
+            local params = Instance.new("GetTextBoundsParams")
+            params.Text = txt
+            params.Font = lbl.FontFace
+            params.Size = lbl.TextSize
+            params.Width = 10000
+            return game:GetService("TextService"):GetTextBoundsAsync(params)
+        end)
+        if okAsync and size and typeof(size) == "Vector2" and size.X > 0 then
+            measured = size.X
+        end
+        if not measured then
+            local okBounds, bounds = pcall(function() return lbl.TextBounds end)
+            if okBounds and bounds and typeof(bounds.X) == "number" and bounds.X > 1 then
+                measured = bounds.X
+            end
+        end
+        if not measured then
+            local charCount = 0
+            if utf8 and utf8.len then
+                local okLen, len = pcall(utf8.len, txt)
+                if okLen and len then charCount = len end
+            end
+            if charCount <= 0 then charCount = #txt end
+            measured = charCount * (lbl.TextSize or 16) * 0.58
+        end
+        return measured
+    end
+    local badge = Instance.new("ImageLabel")
+    badge.Name = "VerifiedBadge"
+    badge.Size = UDim2.new(0, 17, 0, 17)
+    badge.AnchorPoint = Vector2.new(0, 0.5)
+    badge.BackgroundTransparency = 1
+    badge.BorderSizePixel = 0
+    badge.Image = asset
+    badge.ImageTransparency = 0
+    badge.ImageColor3 = Color3.fromRGB(255, 255, 255)
+    badge.ScaleType = Enum.ScaleType.Fit
+    badge.ZIndex = 21
+    nameLabel.ClipsDescendants = false
+    badge.Parent = nameLabel
+    local function updateBadge()
+        if not badge.Parent or not nameLabel.Parent then return end
+        local textW = getTextWidth(nameLabel)
+        badge.Position = UDim2.new(0, math.floor(textW + 0.5) + 5, 0.5, 0)
+    end
+    updateBadge()
+    task.spawn(function()
+        while IsRunActive() and Window and not Window.Destroyed and badge.Parent and nameLabel.Parent do
+            updateBadge()
+            task.wait(0.25)
+        end
+    end)
+end
+
+task.spawn(AddUserVerifiedBadge)
+end
+
+do
+local function GetUiScale(obj)
+    local scale = 1
+    local p = obj
+    while p do
+        if p:IsA("UIScale") then
+            scale = scale * (p.Scale or 1)
+        end
+        p = p.Parent
+    end
+    if scale <= 0 then scale = 1 end
+    return scale
+end
+
+local function MeasureTextLocal(lbl, txt)
+    local ok, size = pcall(function()
+        local params = Instance.new("GetTextBoundsParams")
+        params.Text = txt
+        params.Font = lbl.FontFace
+        params.Size = lbl.TextSize
+        params.Width = 10000
+        return game:GetService("TextService"):GetTextBoundsAsync(params)
+    end)
+    if ok and size and typeof(size) == "Vector2" and size.X > 0 then
+        return size.X
+    end
+    local ok2, bounds = pcall(function() return lbl.TextBounds end)
+    if ok2 and bounds and typeof(bounds.X) == "number" and bounds.X > 1 then
+        return bounds.X / GetUiScale(lbl)
+    end
+    local n = #txt
+    if utf8 and utf8.len then
+        local okLen, len = pcall(utf8.len, txt)
+        if okLen and len then n = len end
+    end
+    return n * (lbl.TextSize or 16) * 0.58
+end
+
+local function LerpColor(a, b, t)
+    return Color3.new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t)
+end
+
+local goldStops = {
+    {0.00, Color3.fromRGB(150, 92, 8)},
+    {0.16, Color3.fromRGB(255, 198, 55)},
+    {0.33, Color3.fromRGB(255, 246, 205)},
+    {0.50, Color3.fromRGB(255, 205, 70)},
+    {0.66, Color3.fromRGB(176, 112, 14)},
+    {0.83, Color3.fromRGB(255, 225, 120)},
+    {1.00, Color3.fromRGB(150, 92, 8)},
+}
+
+local function SampleGold(t)
+    t = t % 1
+    if t < 0 then t = t + 1 end
+    for i = 1, #goldStops - 1 do
+        local a = goldStops[i]
+        local b = goldStops[i + 1]
+        if t >= a[1] and t <= b[1] then
+            local f = (t - a[1]) / math.max(0.0001, b[1] - a[1])
+            return LerpColor(a[2], b[2], f)
+        end
+    end
+    return goldStops[#goldStops][2]
+end
+
+local function ApplyFlowGradient(label, mode, speed)
+    if not label then return end
+    local oldGrad = label:FindFirstChild("GrjzFlowGradient")
+    if oldGrad then oldGrad:Destroy() end
+    local rawText = label:GetAttribute("GrjzRawText")
+    if typeof(rawText) ~= "string" or rawText == "" then
+        rawText = tostring(label.Text or "")
+        if rawText ~= "" then pcall(function() label:SetAttribute("GrjzRawText", rawText) end) end
+    end
+    if rawText == "" then return end
+    label.RichText = false
+    label.Text = rawText
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextTransparency = 0
+    local grad = Instance.new("UIGradient")
+    grad.Name = "GrjzFlowGradient"
+    grad.Rotation = 0
+    grad.Parent = label
+    local cachedRatio = 0.5
+    local lastRatioElapsed = -1
+    local segments = (mode == "gold") and 16 or 12
+    local function ComputeRatio()
+        if label.TextFits == false then return 1 end
+        local absW = label.AbsoluteSize.X
+        if not absW or absW <= 1 then return 0.5 end
+        local localW = absW / GetUiScale(label)
+        if localW <= 1 then return 0.5 end
+        local textW = MeasureTextLocal(label, rawText)
+        local r = textW / localW
+        if r < 0.08 then r = 0.08 elseif r > 1 then r = 1 end
+        return r
+    end
+    local function Render(elapsed)
+        if elapsed - lastRatioElapsed > 0.4 then
+            lastRatioElapsed = elapsed
+            cachedRatio = ComputeRatio()
+        end
+        local r = cachedRatio
+        local t = elapsed * speed
+        local points = {}
+        local goldBase = Color3.fromRGB(255, 196, 48)
+        local goldGlow = Color3.fromRGB(255, 232, 128)
+        local goldCore = Color3.fromRGB(255, 253, 232)
+        local wavePos = -0.34 + ((elapsed * 0.38) % 1) * 1.68
+        local function GetColor(f)
+            if mode == "rainbow" then
+                local hue = (f + t) % 1
+                if hue < 0 then hue = hue + 1 end
+                return Color3.fromHSV(hue, 0.72, 1)
+            else
+                local d = math.abs(f - wavePos)
+                local glow = math.max(0, 1 - d / 0.30)
+                local core = math.max(0, 1 - d / 0.12)
+                local c = goldBase:Lerp(goldGlow, glow * glow)
+                c = c:Lerp(goldCore, core * core * 0.95)
+                return c
+            end
+        end
+        if r >= 0.999 then r = 1 end
+        local lastPos = 0
+        points[#points + 1] = ColorSequenceKeypoint.new(0, GetColor(0))
+        for i = 1, segments do
+            local f = i / segments
+            local pos = f * r
+            if pos >= 0.9995 then pos = 1 end
+            if pos > lastPos + 0.0001 then
+                points[#points + 1] = ColorSequenceKeypoint.new(pos, GetColor(f))
+                lastPos = pos
+            end
+        end
+        if lastPos < 0.9995 then
+            points[#points + 1] = ColorSequenceKeypoint.new(1, GetColor(1))
+        end
+        local okSeq, seq = pcall(ColorSequence.new, points)
+        if okSeq and seq then
+            grad.Color = seq
+        end
+    end
+    pcall(Render, 0)
+    task.spawn(function()
+        local elapsed = 0
+        while IsRunActive() and label.Parent and grad.Parent do
+            local dt = RunService.RenderStepped:Wait()
+            if typeof(dt) ~= "number" or dt <= 0 or dt > 0.5 then dt = 1 / 60 end
+            elapsed = elapsed + dt
+            pcall(Render, elapsed)
+        end
+    end)
+
+end
+
+local function ApplyUserCardNameEffects()
+    local displayLabel, userNameLabel = nil, nil
+    for _ = 1, 80 do
+        if not IsRunActive() then return end
+        local mainGui = Window and Window.UIElements and Window.UIElements.Main
+        if mainGui then
+            local scanRoot = mainGui
+            local anc = mainGui.Parent
+            while anc do
+                if anc:IsA("ScreenGui") then scanRoot = anc break end
+                anc = anc.Parent
+            end
+            local ok, desc = pcall(function() return scanRoot:GetDescendants() end)
+            if ok and desc then
+                for _, d in ipairs(desc) do
+                    if d:IsA("TextLabel") then
+                        if not displayLabel and d.Name == "DisplayName" then displayLabel = d end
+                        if not userNameLabel and d.Name == "UserName" then userNameLabel = d end
+                    end
+                end
+                if not displayLabel or not userNameLabel then
+                    for _, d in ipairs(desc) do
+                        if d:IsA("TextLabel") then
+                            local txt = tostring(d.Text or "")
+                            if not displayLabel and txt == tostring(player.DisplayName) then displayLabel = d end
+                            if not userNameLabel and txt == tostring(player.Name) then userNameLabel = d end
+                        end
+                    end
+                end
+            end
+        end
+        if displayLabel and userNameLabel then break end
+        task.wait(0.1)
+    end
+    if not displayLabel or not userNameLabel then return end
+    ApplyFlowGradient(displayLabel, "rainbow", 0.20)
+    ApplyFlowGradient(userNameLabel, "gold", 0.38)
+end
+
+task.spawn(ApplyUserCardNameEffects)
+end
+
 local BALL_SIZE = 38
 
 local ballGui = Instance.new("ScreenGui")
@@ -600,17 +977,92 @@ local lblStatus = MainTab:Paragraph({ Title = "状态" })
 local lblPing = MainTab:Paragraph({ Title = "Ping" })
 local lblJobId = MainTab:Paragraph({ Title = "服务器 ID" })
 
+local joinServerText = ""
+local joinServerRunning = false
+
+local joinServerInput = MainTab:Input({
+    Title = "加入服务器",
+    Desc = "粘贴上面的服务器 ID 进入对应服务器",
+    Placeholder = "输入要加入的服务器 ID",
+    Callback = function(v) joinServerText = tostring(v or "") end
+})
+
+MainTab:Button({
+    Title = "加入服务器",
+    Callback = function()
+        if joinServerRunning then
+            WindUI:Notify({ Title = "加入服务器", Content = "正在传送中 请稍候", Duration = 2 })
+            return
+        end
+        local serverId = joinServerText or ""
+        local okv, v = pcall(function() return joinServerInput.Value end)
+        if okv and type(v) == "string" then serverId = v end
+        serverId = string.lower(tostring(serverId):match("^%s*(.-)%s*$"))
+        if serverId == "" then
+            WindUI:Notify({ Title = "加入服务器", Content = "先输入服务器 ID", Duration = 3 })
+            return
+        end
+        if not string.match(serverId, "^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then
+            WindUI:Notify({ Title = "加入服务器", Content = "服务器 ID 格式不对", Duration = 3 })
+            return
+        end
+        if serverId == string.lower(tostring(game.JobId)) then
+            WindUI:Notify({ Title = "加入服务器", Content = "你已经在这个服务器里了", Duration = 3 })
+            return
+        end
+        joinServerRunning = true
+        task.spawn(function()
+            local ok, err = pcall(function()
+                local teleportService = game:GetService("TeleportService")
+                teleportService:TeleportToPlaceInstance(game.PlaceId, serverId, player)
+            end)
+            joinServerRunning = false
+            if ok then
+                WindUI:Notify({ Title = "加入服务器", Content = "正在前往该服务器…", Duration = 3 })
+            else
+                WindUI:Notify({ Title = "加入服务器", Content = "加入失败：" .. tostring(err):sub(1, 80), Duration = 4 })
+            end
+        end)
+    end
+})
+
 task.spawn(function()
-    while (not lblJobId or not lblJobId.UIElements or not lblJobId.UIElements.Main) and IsRunActive() do task.wait(0.1) end
-    if not IsRunActive() then return end
-    task.wait(0.5)
-    if not IsRunActive() then return end
-    if lblJobId.UIElements.Main then
-        lblJobId.UIElements.Main.Active = true
-        TrackConn(lblJobId.UIElements.Main.InputBegan:Connect(function(input)
+    local jobFrame = nil
+    for _ = 1, 100 do
+        if not IsRunActive() then return end
+        jobFrame = lblJobId.ElementFrame or (lblJobId.ParagraphFrame and lblJobId.ParagraphFrame.UIElements and lblJobId.ParagraphFrame.UIElements.Main)
+        if jobFrame then break end
+        task.wait(0.1)
+    end
+    if not jobFrame or not IsRunActive() then return end
+    local lastCopy = 0
+    local function CopyJobId()
+        if os.clock() - lastCopy < 0.35 then return end
+        lastCopy = os.clock()
+        local jobId = tostring(game.JobId or "")
+        if jobId == "" then return end
+        local copied = false
+        for _, fn in ipairs({ setclipboard, toclipboard, setrbxclipboard }) do
+            if type(fn) == "function" then
+                local ok = pcall(fn, jobId)
+                if ok then copied = true break end
+            end
+        end
+        if copied then
+            WindUI:Notify({ Title = "已复制", Content = "服务器 ID 已复制到剪贴板", Duration = 2 })
+        else
+            WindUI:Notify({ Title = "复制失败", Content = "当前执行器不支持剪贴板", Duration = 3 })
+        end
+    end
+    local targets = { jobFrame }
+    for _, obj in ipairs(jobFrame:GetDescendants()) do
+        if obj:IsA("GuiObject") then table.insert(targets, obj) end
+    end
+    for _, obj in ipairs(targets) do
+        pcall(function() obj.Active = true end)
+        TrackConn(obj.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                pcall(function() setclipboard(game.JobId) end)
-                WindUI:Notify({ Title = "已复制", Content = "服务器 ID 已复制到剪贴板", Duration = 2 })
+                CopyJobId()
             end
         end))
     end
@@ -1308,6 +1760,1319 @@ local function FormatPointValue(n)
     return tostring(math.floor(n * 100 + 0.5) / 100)
 end
 
+local GiftTab = Window:Tab({ Title = "积分礼盒箱", Icon = "gift" })
+
+GiftTab:Paragraph({
+    Title = "作用说明",
+    Desc = "比原版更省事：自动连续赠送 + 免税，每次 5 积分，一直送到送满为止。",
+})
+
+GiftTab:Section({ Title = "自动赠送" })
+
+local giftUsernameText = ""
+local giftTotalText = ""
+local giftRunning = false
+local giftLoopActive = false
+local giftLastStart = -1
+local giftToken = 0
+local giftDone = 0
+local giftNeed = 0
+local giftPending = {}
+local giftLoose = {}
+local giftLastEvent = ""
+local giftAction = nil
+local giftResult = nil
+local giftHttp = nil
+
+local giftStatus = GiftTab:Paragraph({ Title = "赠送状态", Desc = "空闲" })
+
+local function GiftSetStatus(text)
+    pcall(function()
+        if giftStatus and giftStatus.SetDesc then giftStatus:SetDesc(tostring(text)) end
+    end)
+end
+
+local giftAvatar = nil
+local giftAvatarUserId = nil
+local giftAvatarSeq = 0
+local giftTypingText = ""
+local giftTypingActive = false
+local giftAvatarCycleToken = 0
+local giftAvatarCandidates = {}
+local giftSearchCache = {}
+local GIFT_AVATAR_PLACEHOLDER = "rbxasset://textures/ui/LuaApp/graphic/player.png"
+
+local giftNameInput = GiftTab:Input({
+    Title = "对方用户名",
+    Desc = "对方 Roblox 用户名",
+    Placeholder = "Username",
+    Callback = function(v)
+        giftUsernameText = tostring(v or "")
+    end
+})
+
+local function GiftGetNameFrame()
+    local main = nil
+    pcall(function()
+        main = giftNameInput.ElementFrame
+        if not main and giftNameInput.InputFrame and giftNameInput.InputFrame.UIElements then
+            main = giftNameInput.InputFrame.UIElements.Main
+        end
+    end)
+    return main
+end
+
+local function GiftEnsureAvatarUI()
+    if giftAvatar and giftAvatar.Parent then return giftAvatar end
+    local main = GiftGetNameFrame()
+    if not main then return nil end
+    local img = Instance.new("ImageLabel")
+    img.Name = "GiftAvatar"
+    img.Size = UDim2.fromOffset(30, 30)
+    img.AnchorPoint = Vector2.new(0, 0.5)
+    img.Position = UDim2.new(1, -188, 0.5, 0)
+    img.BackgroundColor3 = Color3.fromHex("#0f0f1a")
+    img.BackgroundTransparency = 0.15
+    img.BorderSizePixel = 0
+    img.ScaleType = Enum.ScaleType.Fit
+    img.Image = GIFT_AVATAR_PLACEHOLDER
+    img.ImageColor3 = Color3.new(1, 1, 1)
+    img.ImageTransparency = 0
+    img.ZIndex = 5
+    img.Active = false
+    local ok, err = pcall(function() img.Parent = main end)
+    if not ok or not img.Parent then return nil end
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = img
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.2
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Color = Color3.fromHex("#ffffff")
+    stroke.Transparency = 0.35
+    stroke.Parent = img
+    giftAvatar = img
+    return img
+end
+
+local function GiftShowAvatar(asset, crop)
+    local img = GiftEnsureAvatarUI()
+    if not img or type(asset) ~= "string" or asset == "" then return end
+    pcall(function()
+        img.ScaleType = crop and Enum.ScaleType.Crop or Enum.ScaleType.Fit
+        img.Image = asset
+        img.ImageTransparency = 0
+    end)
+end
+
+local function GiftResetAvatar()
+    giftAvatarUserId = nil
+    GiftShowAvatar(GIFT_AVATAR_PLACEHOLDER, false)
+end
+
+local function GiftAvatarUri(userId)
+    return "rbxthumb://type=AvatarHeadShot&id=" .. tostring(userId) .. "&w=150&h=150"
+end
+
+local function GiftSetAvatarByUserId(userId)
+    userId = tonumber(userId)
+    if not userId or userId <= 0 then return end
+    if giftAvatarUserId == userId then
+        GiftEnsureAvatarUI()
+        return
+    end
+    giftAvatarUserId = userId
+    giftAvatarSeq += 1
+    GiftShowAvatar(GiftAvatarUri(userId), true)
+end
+
+local function GiftUrlEncode(text)
+    local hs = giftHttp or game:GetService("HttpService")
+    local ok, encoded = pcall(function() return hs:UrlEncode(text) end)
+    if ok and type(encoded) == "string" then return encoded end
+    return (tostring(text):gsub("[^%w_%-%.~]", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end))
+end
+
+local function GiftSearchUsers(keyword)
+    local key = string.lower(keyword)
+    if giftSearchCache[key] then return giftSearchCache[key] end
+    local hs = giftHttp or game:GetService("HttpService")
+    local url = "https://users.roblox.com/v1/users/search?keyword=" .. GiftUrlEncode(keyword) .. "&limit=10"
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if not ok or type(body) ~= "string" or body == "" then return nil end
+    local ok2, decoded = pcall(function() return hs:JSONDecode(body) end)
+    if not ok2 or type(decoded) ~= "table" or type(decoded.data) ~= "table" then return nil end
+    local prefix = string.lower(keyword)
+    local list = {}
+    for _, item in ipairs(decoded.data) do
+        if type(item) == "table" then
+            local name = item.name or item.Name
+            local id = tonumber(item.id or item.Id)
+            if type(name) == "string" and id and string.sub(string.lower(name), 1, #prefix) == prefix then
+                table.insert(list, { Id = id, Name = name, DisplayName = item.displayName or item.DisplayName or name })
+            end
+        end
+    end
+    giftSearchCache[key] = list
+    return list
+end
+
+local function GiftOnTypingChanged(text)
+    text = tostring(text or ""):match("^%s*(.-)%s*$")
+    if text == giftTypingText then return end
+    giftTypingText = text
+    giftTypingActive = true
+    giftAvatarCycleToken += 1
+    local token = giftAvatarCycleToken
+    giftAvatarCandidates = {}
+    giftAvatarUserId = nil
+    giftAvatarSeq += 1
+    if text == "" then
+        GiftResetAvatar()
+        return
+    end
+    GiftShowAvatar(GIFT_AVATAR_PLACEHOLDER, false)
+    task.spawn(function()
+        task.wait(0.18)
+        if token ~= giftAvatarCycleToken or not giftTypingActive then return end
+        local candidates = GiftSearchUsers(text)
+        if token ~= giftAvatarCycleToken then return end
+        if candidates == nil then return end
+        local lower = string.lower(text)
+        local exact = nil
+        for _, u in ipairs(candidates) do
+            if string.lower(u.Name) == lower then exact = u break end
+        end
+        if exact then
+            giftAvatarCandidates = candidates
+            GiftSetAvatarByUserId(exact.Id)
+            return
+        end
+        if #candidates == 0 then
+            GiftResetAvatar()
+            return
+        end
+        giftAvatarCandidates = candidates
+        local idx = 1
+        GiftSetAvatarByUserId(candidates[1].Id)
+        if #candidates > 1 then
+            task.spawn(function()
+                while token == giftAvatarCycleToken and giftTypingActive do
+                    task.wait(0.55)
+                    if token ~= giftAvatarCycleToken or not giftTypingActive then break end
+                    if #giftAvatarCandidates == 0 then break end
+                    idx = idx % #giftAvatarCandidates + 1
+                    local u = giftAvatarCandidates[idx]
+                    if u then GiftSetAvatarByUserId(u.Id) end
+                end
+            end)
+        end
+    end)
+end
+
+local function GiftTypingSettled()
+    giftTypingActive = false
+    giftAvatarCycleToken += 1
+    local token = giftAvatarCycleToken
+    local name = giftTypingText
+    if name == "" then return end
+    task.spawn(function()
+        local ok, uid = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
+        if not ok or not uid then return end
+        if token ~= giftAvatarCycleToken then return end
+        GiftSetAvatarByUserId(uid)
+    end)
+end
+
+GiftEnsureAvatarUI()
+
+task.spawn(function()
+    local box = nil
+    for _ = 1, 80 do
+        if not IsRunActive() then return end
+        local main = GiftGetNameFrame()
+        if main then
+            local ok, found = pcall(function() return main:FindFirstChildWhichIsA("TextBox", true) end)
+            if ok then box = found end
+        end
+        if box then break end
+        task.wait(0.05)
+    end
+    if not box or not IsRunActive() then return end
+    TrackConn(box:GetPropertyChangedSignal("Text"):Connect(function()
+        GiftOnTypingChanged(box.Text)
+    end))
+    TrackConn(box.FocusLost:Connect(function()
+        GiftTypingSettled()
+    end))
+end)
+
+do
+local giftFriendPickerOpen = false
+local giftFriendPickerGui = nil
+local giftFriendRefreshToken = 0
+
+TrackCleanup(function()
+    giftFriendRefreshToken += 1
+    giftFriendPickerOpen = false
+    if giftFriendPickerGui then
+        pcall(function() giftFriendPickerGui:Destroy() end)
+        giftFriendPickerGui = nil
+    end
+end)
+
+local function GiftPickFriend(friend)
+    if type(friend) ~= "table" or type(friend.Username) ~= "string" or friend.Username == "" then return end
+    giftTypingActive = false
+    giftTypingText = friend.Username
+    giftAvatarCycleToken += 1
+    giftAvatarCandidates = {}
+    giftAvatarUserId = nil
+    giftUsernameText = friend.Username
+    pcall(function() giftNameInput:Set(friend.Username) end)
+    if friend.Id then GiftSetAvatarByUserId(friend.Id) end
+    WindUI:Notify({ Title = "积分礼盒箱", Content = "已选择好友：" .. friend.Username, Duration = 2 })
+end
+
+local function GiftLoadFriendBases()
+    local list = {}
+    local ok, pages = pcall(function() return Players:GetFriendsAsync(player.UserId) end)
+    if not ok or not pages then return nil end
+    local guard = 0
+    while pages and guard < 20 do
+        guard += 1
+        local okPage, items = pcall(function() return pages:GetCurrentPage() end)
+        if not okPage or type(items) ~= "table" then break end
+        for _, f in ipairs(items) do
+            if type(f) == "table" and f.Id and f.Username then
+                local uid = tonumber(f.Id)
+                if uid then
+                    list[#list + 1] = {
+                        Id = uid,
+                        Username = tostring(f.Username),
+                        DisplayName = tostring(f.DisplayName or f.Username),
+                        RawOnline = f.IsOnline == true,
+                        Online = false,
+                        InServer = false,
+                    }
+                end
+            end
+        end
+        local okFin, finished = pcall(function() return pages:IsFinished() end)
+        if okFin and finished then break end
+        local okNext = pcall(function() pages:AdvanceToNextPageAsync() end)
+        if not okNext then break end
+    end
+    return list
+end
+
+local function GiftSortFriends(list)
+    table.sort(list, function(a, b)
+        if a.InServer ~= b.InServer then return a.InServer end
+        if a.Online ~= b.Online then return a.Online end
+        local an = string.lower(a.DisplayName .. " " .. a.Username)
+        local bn = string.lower(b.DisplayName .. " " .. b.Username)
+        if an == bn then return a.Id < b.Id end
+        return an < bn
+    end)
+end
+
+local function GiftRefreshOnlineStatus(list)
+    local onlineMap = {}
+    local okOnline, onlineList = pcall(function() return player:GetFriendsOnlineAsync(200) end)
+    local onlineOk = okOnline and type(onlineList) == "table"
+    if onlineOk then
+        for _, o in ipairs(onlineList) do
+            if type(o) == "table" then
+                local uid = tonumber(o.VisitorId or o.UserId or o.Id)
+                if uid then onlineMap[uid] = true end
+            end
+        end
+    end
+    local inServer = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.UserId then inServer[p.UserId] = true end
+    end
+    for _, f in ipairs(list) do
+        f.InServer = inServer[f.Id] == true
+        if onlineOk then
+            f.Online = f.InServer or onlineMap[f.Id] == true or f.RawOnline
+        else
+            f.Online = f.Online or f.InServer or f.RawOnline
+        end
+    end
+    GiftSortFriends(list)
+    return onlineOk
+end
+
+local function GiftCloseFriendPicker()
+    giftFriendRefreshToken += 1
+    giftFriendPickerOpen = false
+    if giftFriendPickerGui then
+        pcall(function() giftFriendPickerGui:Destroy() end)
+        giftFriendPickerGui = nil
+    end
+end
+
+local function GiftOpenFriendPicker()
+    if giftFriendPickerOpen then return end
+    giftFriendPickerOpen = true
+    local parent = nil
+    pcall(function() if gethui then parent = gethui() end end)
+    if not parent then pcall(function() parent = game:GetService("CoreGui") end) end
+    if not parent then parent = player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui") end
+    local ok, err = pcall(function()
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "GrjzGiftFriends"
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.DisplayOrder = 2147483647
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.Parent = parent
+        giftFriendPickerGui = gui
+
+        local overlay = Instance.new("Frame")
+        overlay.Size = UDim2.fromScale(1, 1)
+        overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        overlay.BackgroundTransparency = 0.48
+        overlay.BorderSizePixel = 0
+        overlay.Active = true
+        overlay.Parent = gui
+
+        local card = Instance.new("Frame")
+        card.Size = UDim2.fromOffset(300, 360)
+        card.AnchorPoint = Vector2.new(0.5, 0.5)
+        card.Position = UDim2.fromScale(0.5, 0.5)
+        card.BackgroundColor3 = Color3.fromHex("#151522")
+        card.BackgroundTransparency = 0.02
+        card.BorderSizePixel = 0
+        card.Parent = overlay
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 14)
+        corner.Parent = card
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 1.5
+        stroke.Color = Color3.fromHex("#ff6ec7")
+        stroke.Transparency = 0.35
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Parent = card
+
+        local title = Instance.new("TextLabel")
+        title.Size = UDim2.new(1, -42, 0, 22)
+        title.Position = UDim2.new(0, 12, 0, 10)
+        title.BackgroundTransparency = 1
+        title.Font = Enum.Font.GothamBold
+        title.TextSize = 17
+        title.TextColor3 = Color3.new(1, 1, 1)
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Text = "选择好友"
+        title.Parent = card
+
+        local countLabel = Instance.new("TextLabel")
+        countLabel.Size = UDim2.new(1, -24, 0, 15)
+        countLabel.Position = UDim2.new(0, 12, 0, 34)
+        countLabel.BackgroundTransparency = 1
+        countLabel.Font = Enum.Font.Gotham
+        countLabel.TextSize = 10
+        countLabel.TextColor3 = Color3.fromHex("#9c9ab8")
+        countLabel.TextXAlignment = Enum.TextXAlignment.Left
+        countLabel.Text = "正在读取好友列表…"
+        countLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        countLabel.Parent = card
+
+        local closeBtn = Instance.new("TextButton")
+        closeBtn.Size = UDim2.fromOffset(26, 26)
+        closeBtn.AnchorPoint = Vector2.new(1, 0)
+        closeBtn.Position = UDim2.new(1, -8, 0, 8)
+        closeBtn.BackgroundTransparency = 1
+        closeBtn.BorderSizePixel = 0
+        closeBtn.AutoButtonColor = true
+        closeBtn.Font = Enum.Font.GothamBold
+        closeBtn.TextSize = 20
+        closeBtn.TextColor3 = Color3.fromHex("#c9c7df")
+        closeBtn.Text = "×"
+        closeBtn.Parent = card
+
+        local listFrame = Instance.new("ScrollingFrame")
+        listFrame.Position = UDim2.new(0, 10, 0, 52)
+        listFrame.Size = UDim2.new(1, -20, 1, -108)
+        listFrame.BackgroundTransparency = 1
+        listFrame.BorderSizePixel = 0
+        listFrame.ScrollBarThickness = 3
+        listFrame.ScrollBarImageColor3 = Color3.fromHex("#ff6ec7")
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        listFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+        listFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+        listFrame.ScrollingEnabled = true
+        listFrame.ElasticBehavior = Enum.ElasticBehavior.Never
+        listFrame.ClipsDescendants = true
+        listFrame.Parent = card
+        local listLayout = Instance.new("UIListLayout")
+        listLayout.FillDirection = Enum.FillDirection.Vertical
+        listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        listLayout.Padding = UDim.new(0, 6)
+        listLayout.Parent = listFrame
+        local function UpdateCanvas()
+            listFrame.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 4)
+        end
+        listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateCanvas)
+
+        local loadingLabel = Instance.new("TextLabel")
+        loadingLabel.Size = UDim2.new(0, 260, 0, 24)
+        loadingLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+        loadingLabel.Position = UDim2.new(0.5, 0, 0, 150)
+        loadingLabel.BackgroundTransparency = 1
+        loadingLabel.Font = Enum.Font.GothamMedium
+        loadingLabel.TextSize = 12
+        loadingLabel.TextColor3 = Color3.fromHex("#b7b5d0")
+        loadingLabel.Text = "正在读取好友列表…"
+        loadingLabel.Parent = card
+
+        local footer = Instance.new("Frame")
+        footer.Size = UDim2.new(1, -20, 0, 38)
+        footer.Position = UDim2.new(0, 10, 1, -46)
+        footer.BackgroundTransparency = 1
+        footer.Parent = card
+
+        local cancelBtn = Instance.new("TextButton")
+        cancelBtn.Size = UDim2.new(0, 136, 1, 0)
+        cancelBtn.Position = UDim2.new(0, 0, 0, 0)
+        cancelBtn.BackgroundColor3 = Color3.fromHex("#2a2a3d")
+        cancelBtn.BorderSizePixel = 0
+        cancelBtn.AutoButtonColor = true
+        cancelBtn.Font = Enum.Font.GothamMedium
+        cancelBtn.TextSize = 14
+        cancelBtn.TextColor3 = Color3.fromHex("#d8d8ec")
+        cancelBtn.Text = "取消"
+        cancelBtn.Parent = footer
+        local cancelCorner = Instance.new("UICorner")
+        cancelCorner.CornerRadius = UDim.new(0, 10)
+        cancelCorner.Parent = cancelBtn
+
+        local confirmBtn = Instance.new("TextButton")
+        confirmBtn.Size = UDim2.new(0, 136, 1, 0)
+        confirmBtn.Position = UDim2.new(1, 0, 0, 0)
+        confirmBtn.AnchorPoint = Vector2.new(1, 0)
+        confirmBtn.BackgroundColor3 = Color3.fromHex("#4b4560")
+        confirmBtn.BorderSizePixel = 0
+        confirmBtn.AutoButtonColor = true
+        confirmBtn.Font = Enum.Font.GothamBold
+        confirmBtn.TextSize = 14
+        confirmBtn.TextColor3 = Color3.fromHex("#a9a4bc")
+        confirmBtn.Text = "确认"
+        confirmBtn.Parent = footer
+        local confirmCorner = Instance.new("UICorner")
+        confirmCorner.CornerRadius = UDim.new(0, 10)
+        confirmCorner.Parent = confirmBtn
+
+        local friendList = {}
+        local rowMap = {}
+        local rowEntries = {}
+        local selectedFriend = nil
+        local selectedId = nil
+        local selectedUsername = nil
+        local initialLoaded = false
+        local refreshing = false
+        local refreshSeq = 0
+
+        local function UpdateSelectionUI()
+            for _, entry in ipairs(rowEntries) do
+                local isSelected = selectedFriend ~= nil and entry.Friend.Id == selectedFriend.Id
+                entry.Row.BackgroundColor3 = isSelected and Color3.fromHex("#3a2338") or Color3.fromRGB(255, 255, 255)
+                entry.Row.BackgroundTransparency = isSelected and 0 or 0.93
+                entry.Stroke.Enabled = isSelected
+            end
+            if selectedFriend then
+                confirmBtn.BackgroundColor3 = Color3.fromHex("#ff6ec7")
+                confirmBtn.TextColor3 = Color3.fromHex("#24122a")
+            else
+                confirmBtn.BackgroundColor3 = Color3.fromHex("#4b4560")
+                confirmBtn.TextColor3 = Color3.fromHex("#a9a4bc")
+            end
+        end
+        UpdateSelectionUI()
+
+        local function MakeRow(friend)
+            local row = Instance.new("TextButton")
+            row.Name = "FriendRow"
+            row.Size = UDim2.new(1, -6, 0, 46)
+            row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            row.BackgroundTransparency = 0.93
+            row.BorderSizePixel = 0
+            row.AutoButtonColor = false
+            row.Text = ""
+            row.Parent = listFrame
+            local rc = Instance.new("UICorner")
+            rc.CornerRadius = UDim.new(0, 11)
+            rc.Parent = row
+            local rowStroke = Instance.new("UIStroke")
+            rowStroke.Thickness = 1.3
+            rowStroke.Color = Color3.fromHex("#ff6ec7")
+            rowStroke.Transparency = 0.15
+            rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            rowStroke.Enabled = false
+            rowStroke.Parent = row
+
+            local av = Instance.new("ImageLabel")
+            av.Size = UDim2.fromOffset(30, 30)
+            av.AnchorPoint = Vector2.new(0, 0.5)
+            av.Position = UDim2.new(0, 8, 0.5, 0)
+            av.BackgroundColor3 = Color3.fromHex("#24243a")
+            av.BackgroundTransparency = 0.1
+            av.BorderSizePixel = 0
+            av.ScaleType = Enum.ScaleType.Crop
+            av.Active = false
+            av.Parent = row
+            local ac = Instance.new("UICorner")
+            ac.CornerRadius = UDim.new(1, 0)
+            ac.Parent = av
+
+            local nameWrap = Instance.new("Frame")
+            nameWrap.Position = UDim2.new(0, 44, 0, 6)
+            nameWrap.Size = UDim2.new(0, 0, 0, 0)
+            nameWrap.AutomaticSize = Enum.AutomaticSize.XY
+            nameWrap.BackgroundTransparency = 1
+            nameWrap.Active = false
+            nameWrap.Parent = row
+            local nameLayout = Instance.new("UIListLayout")
+            nameLayout.FillDirection = Enum.FillDirection.Horizontal
+            nameLayout.SortOrder = Enum.SortOrder.LayoutOrder
+            nameLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+            nameLayout.Padding = UDim.new(0, 5)
+            nameLayout.Parent = nameWrap
+
+            local disp = Instance.new("TextLabel")
+            disp.LayoutOrder = 1
+            disp.Size = UDim2.new(0, 0, 0, 0)
+            disp.AutomaticSize = Enum.AutomaticSize.X
+            disp.BackgroundTransparency = 1
+            disp.Font = Enum.Font.GothamBold
+            disp.TextSize = 13
+            disp.TextColor3 = Color3.new(1, 1, 1)
+            disp.TextXAlignment = Enum.TextXAlignment.Left
+            disp.Active = false
+            disp.Parent = nameWrap
+
+            local dot = Instance.new("Frame")
+            dot.LayoutOrder = 2
+            dot.Name = "StatusDot"
+            dot.Size = UDim2.fromOffset(8, 8)
+            dot.BorderSizePixel = 0
+            dot.Active = false
+            dot.Parent = nameWrap
+            local dc = Instance.new("UICorner")
+            dc.CornerRadius = UDim.new(1, 0)
+            dc.Parent = dot
+
+            local uname = Instance.new("TextLabel")
+            uname.Position = UDim2.new(0, 44, 0, 24)
+            uname.Size = UDim2.new(1, -54, 0, 14)
+            uname.BackgroundTransparency = 1
+            uname.Font = Enum.Font.Gotham
+            uname.TextSize = 10
+            uname.TextColor3 = Color3.fromHex("#9d9bb7")
+            uname.TextXAlignment = Enum.TextXAlignment.Left
+            uname.TextTruncate = Enum.TextTruncate.AtEnd
+            uname.Active = false
+            uname.Parent = row
+
+            local entry = { Row = row, Stroke = rowStroke, Friend = friend, Display = disp, UserName = uname, Dot = dot, Avatar = av }
+            rowEntries[#rowEntries + 1] = entry
+            rowMap[friend.Id] = entry
+            row.Activated:Connect(function()
+                selectedFriend = entry.Friend
+                selectedId = entry.Friend.Id
+                selectedUsername = entry.Friend.Username
+                UpdateSelectionUI()
+            end)
+            return entry
+        end
+
+        local function UpdateRow(entry, friend)
+            entry.Friend = friend
+            entry.Display.Text = friend.DisplayName ~= "" and friend.DisplayName or friend.Username
+            entry.UserName.Text = "@" .. friend.Username
+            local img = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(friend.Id) .. "&w=100&h=100"
+            if entry.Avatar.Image ~= img then entry.Avatar.Image = img end
+            entry.Dot.BackgroundColor3 = friend.InServer and Color3.fromHex("#3cff8a") or (friend.Online and Color3.fromHex("#2ed47a") or Color3.fromHex("#69687d"))
+        end
+
+        local function UpdateCountText()
+            local onlineCount = 0
+            local inServerCount = 0
+            for _, f in ipairs(friendList) do
+                if f.Online then onlineCount += 1 end
+                if f.InServer then inServerCount += 1 end
+            end
+            if #friendList == 0 then
+                countLabel.Text = "共 0 位好友"
+            elseif inServerCount > 0 then
+                countLabel.Text = string.format("同服 %d · 在线 %d · 共 %d", inServerCount, onlineCount, #friendList)
+            else
+                countLabel.Text = string.format("在线 %d · 共 %d", onlineCount, #friendList)
+            end
+        end
+
+        local function ApplyFriends(newList, preferredUsername)
+            local present = {}
+            for _, f in ipairs(newList) do present[f.Id] = f end
+            local idx = 1
+            while idx <= #rowEntries do
+                local entry = rowEntries[idx]
+                if not present[entry.Friend.Id] then
+                    rowMap[entry.Friend.Id] = nil
+                    pcall(function() entry.Row:Destroy() end)
+                    table.remove(rowEntries, idx)
+                else
+                    idx += 1
+                end
+            end
+            for order, f in ipairs(newList) do
+                local entry = rowMap[f.Id]
+                if not entry then
+                    entry = MakeRow(f)
+                end
+                UpdateRow(entry, f)
+                entry.Row.LayoutOrder = order
+            end
+            local nextSelected = nil
+            if selectedId and present[selectedId] then
+                nextSelected = present[selectedId]
+            elseif preferredUsername and preferredUsername ~= "" then
+                local target = string.lower(tostring(preferredUsername))
+                for _, f in ipairs(newList) do
+                    if string.lower(f.Username) == target then
+                        nextSelected = f
+                        break
+                    end
+                end
+            end
+            selectedFriend = nextSelected
+            if selectedFriend then
+                selectedId = selectedFriend.Id
+                selectedUsername = selectedFriend.Username
+            else
+                selectedId = nil
+                selectedUsername = nil
+            end
+            UpdateSelectionUI()
+            UpdateCanvas()
+        end
+
+        local function RefreshFriends(full)
+            if refreshing then return end
+            refreshing = true
+            refreshSeq += 1
+            local seq = refreshSeq
+            local isInitial = not initialLoaded
+            local preferredUsername = nil
+            if isInitial then
+                if selectedFriend then
+                    preferredUsername = selectedFriend.Username
+                else
+                    pcall(function() preferredUsername = giftNameInput.Value end)
+                    if not preferredUsername or preferredUsername == "" then preferredUsername = giftUsernameText end
+                end
+                loadingLabel.Visible = true
+                loadingLabel.Text = "正在读取好友列表…"
+                countLabel.Text = "正在读取好友列表…"
+            end
+            task.spawn(function()
+                local listToUse = friendList
+                local okLoad = true
+                if full or #friendList == 0 then
+                    local bases = GiftLoadFriendBases()
+                    if bases then
+                        listToUse = bases
+                    else
+                        okLoad = false
+                    end
+                end
+                if okLoad then
+                    GiftRefreshOnlineStatus(listToUse)
+                    GiftSortFriends(listToUse)
+                    friendList = listToUse
+                end
+                if not giftFriendPickerOpen or giftFriendPickerGui ~= gui or seq ~= refreshSeq then
+                    if seq == refreshSeq then refreshing = false end
+                    return
+                end
+                if okLoad then
+                    initialLoaded = true
+                    ApplyFriends(friendList, preferredUsername)
+                    UpdateCountText()
+                    if #friendList == 0 then
+                        loadingLabel.Visible = true
+                        loadingLabel.Text = "没有读取到好友"
+                    else
+                        loadingLabel.Visible = false
+                    end
+                else
+                    if isInitial then
+                        loadingLabel.Visible = true
+                        loadingLabel.Text = "读取好友失败，稍后自动重试"
+                        countLabel.Text = "读取失败"
+                    else
+                        countLabel.Text = "刷新失败 · 保留当前列表"
+                    end
+                end
+                refreshing = false
+            end)
+        end
+
+        closeBtn.Activated:Connect(function()
+            GiftCloseFriendPicker()
+        end)
+        cancelBtn.Activated:Connect(function()
+            GiftCloseFriendPicker()
+        end)
+        confirmBtn.Activated:Connect(function()
+            if not selectedFriend then return end
+            local chosen = selectedFriend
+            GiftPickFriend(chosen)
+            GiftCloseFriendPicker()
+        end)
+        RefreshFriends(true)
+        task.spawn(function()
+            while giftFriendPickerOpen and giftFriendPickerGui == gui do
+                task.wait(5)
+                if not giftFriendPickerOpen or giftFriendPickerGui ~= gui then break end
+                if not refreshing then
+                    RefreshFriends(false)
+                end
+            end
+        end)
+    end)
+    if not ok then
+        GiftCloseFriendPicker()
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "好友列表打开失败：" .. tostring(err):sub(1, 60), Duration = 4 })
+    end
+end
+
+GiftTab:Button({
+    Title = "选择好友",
+    Callback = function()
+        GiftOpenFriendPicker()
+    end
+})
+end
+
+local giftAmountInput = GiftTab:Input({
+    Title = "赠送总额",
+    Desc = "输入要赠送积分",
+    Placeholder = "请输入积分",
+    Callback = function(v) giftTotalText = tostring(v or "") end
+})
+
+do
+    local ok, rs = pcall(function() return game:GetService("ReplicatedStorage") end)
+    local ok2, hs = pcall(function() return game:GetService("HttpService") end)
+    if ok2 and hs then giftHttp = hs end
+    if ok and rs then
+        local dr = rs:FindFirstChild("DataRemotes")
+        local pg = dr and dr:FindFirstChild("PointGiftRemotes")
+        if pg then
+            giftAction = pg:FindFirstChild("Action")
+            giftResult = pg:FindFirstChild("Result")
+        end
+    end
+end
+
+if giftResult then
+    TrackConn(giftResult.OnClientEvent:Connect(function(data)
+        if type(data) ~= "table" then return end
+        local act = type(data.Action) == "string" and data.Action or ""
+        if act == "Lookup" or act == "Send" then
+            giftLastEvent = tostring(act) .. ":" .. tostring(data.Code or (data.Success and "OK" or "?"))
+        end
+        if type(data.RequestId) == "string" then
+            giftPending[data.RequestId] = data
+        end
+        if act ~= "" then
+            giftLoose[act] = data
+        end
+    end))
+end
+
+local giftCodes = {
+    Accepted = "发送成功，礼物已安全托管",
+    Delivered = "礼物已安全放入对方礼物箱",
+    LookupExpired = "玩家确认已过期，请重新查找",
+    InvalidUsername = "请输入正确的 Roblox 用户名",
+    UserNotFound = "找不到这个 Roblox 用户名",
+    CannotGiftSelf = "不能给自己赠送积分",
+    PermissionRequired = "只有 VIP、Admin 或管理员可以发送礼物",
+    InvalidAmount = "请输入 1 至 1,000,000,000 的整数积分",
+    InvalidMessage = "留言最多 80 个字母 / 240 个字节",
+    MessageFilterFailed = "留言审核失败，请修改后重试",
+    TargetNeverPlayed = "对方从未进入过本游戏",
+    InboxFull = "对方礼物箱已满（最多 100 份）",
+    InsufficientPoints = "积分余额不足",
+    TooFast = "操作太快，请稍后再试",
+    Busy = "上一笔操作仍在处理中",
+    DataUnavailable = "玩家数据暂时不可用，请稍后重试",
+    DataStoreUnavailable = "存储服务暂时繁忙，请稍后重试",
+    SettlementPending = "交易已托管但仍在等待中",
+    ReferenceConflict = "交易标记失败，请联系管理员",
+    ServerError = "服务器存储异常，请稍后重试",
+    InvalidRequest = "请求无效",
+}
+
+local function GiftCodeText(code)
+    return giftCodes[code] or tostring(code or "未知状态")
+end
+
+local function GiftNewId()
+    if giftHttp then
+        local ok, id = pcall(function() return giftHttp:GenerateGUID(false) end)
+        if ok and type(id) == "string" and id ~= "" then return id end
+    end
+    return string.format("%08x-%04x-%04x-%04x-%012x", math.random(0, 0x7fffffff), math.random(0, 0xffff), math.random(0, 0xffff), math.random(0, 0xffff), math.random(0, 0xffffffffffff))
+end
+
+local function GiftWaitResult(reqId, activeToken, timeout, actionName)
+    local t0 = os.clock()
+    while os.clock() - t0 < timeout do
+        if not giftRunning or giftToken ~= activeToken then return nil, "stopped" end
+        local data = giftPending[reqId]
+        if data then
+            giftPending[reqId] = nil
+            if actionName and giftLoose[actionName] == data then giftLoose[actionName] = nil end
+            return data
+        end
+        local loose = actionName and giftLoose[actionName]
+        if type(loose) == "table" and type(loose.RequestId) ~= "string" then
+            giftLoose[actionName] = nil
+            giftPending[reqId] = nil
+            return loose
+        end
+        task.wait(0.03)
+    end
+    giftPending[reqId] = nil
+    return nil, "timeout"
+end
+
+local function GiftLookup(username, activeToken)
+    local req = GiftNewId()
+    giftLoose.Lookup = nil
+    giftAction:FireServer({ Action = "Lookup", Username = username, RequestId = req })
+    local data, err = GiftWaitResult(req, activeToken, 10, "Lookup")
+    if not data then return nil, err end
+    if data.Success and type(data.LookupToken) == "string" then return data end
+    return nil, data.Code or "LookupFailed"
+end
+
+TrackCleanup(function()
+    giftRunning = false
+    giftLoopActive = false
+    giftToken += 1
+    giftPending = {}
+    giftLoose = {}
+end)
+
+local function GiftStopAll()
+    giftRunning = false
+    giftToken += 1
+    giftPending = {}
+    giftLoose = {}
+end
+
+local giftConfirmOpen = false
+local giftConfirmGui = nil
+
+TrackCleanup(function()
+    giftConfirmOpen = false
+    if giftConfirmGui then
+        pcall(function() giftConfirmGui:Destroy() end)
+        giftConfirmGui = nil
+    end
+end)
+
+local function GiftValidateInputs()
+    if giftRunning or giftLoopActive then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "正在赠送中 请稍后再点", Duration = 2 })
+        return nil
+    end
+    if not giftAction or not giftResult then
+        GiftSetStatus("找不到 PointGiftRemotes，进游戏后重载脚本")
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "找不到 PointGiftRemotes", Duration = 3 })
+        return nil
+    end
+    local username = giftUsernameText or ""
+    local okn, nv = pcall(function() return giftNameInput.Value end)
+    if okn and type(nv) == "string" then username = nv end
+    username = tostring(username):match("^%s*(.-)%s*$")
+    if username == "" then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "先填对方用户名", Duration = 3 })
+        GiftSetStatus("先填对方用户名")
+        return nil
+    end
+    local totalText = giftTotalText or ""
+    local oka, av = pcall(function() return giftAmountInput.Value end)
+    if oka and type(av) == "string" then totalText = av end
+    local total = tonumber((tostring(totalText):gsub("[,%s]", "")))
+    if not total or total <= 0 or total % 1 ~= 0 or total % 5 ~= 0 then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "总额要填 5 的倍数", Duration = 3 })
+        GiftSetStatus("赠送总额要填 5 的倍数（例如 50）")
+        return nil
+    end
+    if player:GetAttribute("CanGiftBoothPoints") ~= true then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "当前账号没有赠送权限（需要 VIP / Admin）", Duration = 3 })
+        GiftSetStatus("当前账号没有赠送权限（需要 VIP / Admin）")
+        return nil
+    end
+    local myPoints = ReadCurrentPoints()
+    if myPoints == nil then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "暂时读不到当前积分，请稍后重试", Duration = 3 })
+        GiftSetStatus("暂时读不到当前积分，请稍后重试")
+        return nil
+    end
+    if total > myPoints then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = string.format("已超出您的当前积分数（当前 %s，输入 %d）", FormatPointValue(myPoints), total), Duration = 4 })
+        GiftSetStatus(string.format("已超出您的当前积分数：当前 %s，输入 %d", FormatPointValue(myPoints), total))
+        return nil
+    end
+    return username, total
+end
+
+local function GiftStart(username, total)
+    if giftRunning or giftLoopActive then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "正在赠送中 请稍后再点", Duration = 2 })
+        return
+    end
+    if type(username) ~= "string" or username == "" or type(total) ~= "number" then return end
+    GiftStopAll()
+    giftRunning = true
+    giftLoopActive = true
+    giftToken += 1
+    local activeToken = giftToken
+    giftDone = 0
+    giftNeed = total / 5
+    GiftSetStatus(string.format("准备赠送 %d 次（共 %d 积分）…", giftNeed, total))
+    WindUI:Notify({ Title = "积分礼盒箱", Content = string.format("开始赠送：%d 次 × 5 积分 → %s", giftNeed, username), Duration = 3 })
+    task.spawn(function()
+        local lookupFails = 0
+        while giftRunning and giftToken == activeToken and giftDone < giftNeed do
+            local lookup, lerr = GiftLookup(username, activeToken)
+            if not lookup then
+                if lerr == "stopped" then break end
+                if lerr == "timeout" then
+                    lookupFails = lookupFails + 1
+                    if lookupFails >= 4 then
+                        GiftSetStatus(string.format("查找超时 · 已送 %d/%d 次", giftDone, giftNeed))
+                        WindUI:Notify({ Title = "积分礼盒箱", Content = "查找对方超时", Duration = 4 })
+                        break
+                    end
+                    GiftSetStatus(string.format("查找超时，重新查找 %d/4 · 已送 %d/%d 次", lookupFails, giftDone, giftNeed))
+                    task.wait(1.2)
+                elseif lerr == "TooFast" or lerr == "Busy" or lerr == "DataStoreUnavailable" or lerr == "ServerError" then
+                    GiftSetStatus(string.format("稍等重试（%s）· 已送 %d/%d 次", GiftCodeText(lerr), giftDone, giftNeed))
+                    task.wait(1.5)
+                else
+                    local msg = GiftCodeText(lerr)
+                    GiftSetStatus(string.format("已停止：%s · 已送 %d/%d 次", msg, giftDone, giftNeed))
+                    WindUI:Notify({ Title = "积分礼盒箱", Content = msg, Duration = 4 })
+                    break
+                end
+            else
+                lookupFails = 0
+                if lookup.UserId then GiftSetAvatarByUserId(lookup.UserId) end
+                local req = GiftNewId()
+                local pointsBefore = ReadCurrentPoints()
+                local timeoutTries = 0
+                local settleTries = 0
+                local sendRes, sendErr = nil, nil
+                local sendFatal = false
+                repeat
+                    giftLoose.Send = nil
+                    giftAction:FireServer({ Action = "Send", RequestId = req, LookupToken = lookup.LookupToken, Amount = 5, Message = "" })
+                    sendRes, sendErr = GiftWaitResult(req, activeToken, 15, "Send")
+                    if not sendRes then
+                        if sendErr == "stopped" then break end
+                        local pointsAfter = ReadCurrentPoints()
+                        if pointsBefore and pointsAfter and pointsAfter <= pointsBefore - 5 then
+                            sendRes = { Success = true, Code = "Accepted" }
+                            giftLastEvent = "Send:Accepted(积分已扣)"
+                            break
+                        end
+                        timeoutTries = timeoutTries + 1
+                        if timeoutTries >= 5 then
+                            sendFatal = true
+                            break
+                        end
+                        GiftSetStatus(string.format("回包超时，重发第 %d 次 · 已送 %d/%d 次", timeoutTries, giftDone, giftNeed))
+                        task.wait(1.2)
+                        if not giftRunning or giftToken ~= activeToken then break end
+                    elseif sendRes.Success then
+                        break
+                    else
+                        local code = sendRes.Code or "未知状态"
+                        if code == "SettlementPending" or code == "DataStoreUnavailable" then
+                            settleTries = settleTries + 1
+                                if settleTries >= 40 then
+                                sendFatal = true
+                                break
+                            end
+                            local waitSec = 1.5
+                            if settleTries > 20 then waitSec = 3 elseif settleTries > 5 then waitSec = 2 end
+                            GiftSetStatus(string.format("等待结算重试 %d · 已送 %d/%d 次", settleTries, giftDone, giftNeed))
+                            task.wait(waitSec)
+                            if not giftRunning or giftToken ~= activeToken then break end
+                        else
+                            break
+                        end
+                    end
+                until not giftRunning or giftToken ~= activeToken
+                if not giftRunning or giftToken ~= activeToken then break end
+                if sendFatal then
+                    if sendRes and sendRes.Code then
+                        local msg = GiftCodeText(sendRes.Code)
+                        GiftSetStatus(string.format("已停止：%s · 已送 %d/%d 次", msg, giftDone, giftNeed))
+                        WindUI:Notify({ Title = "积分礼盒箱", Content = msg, Duration = 4 })
+                    else
+                        GiftSetStatus(string.format("回包超时，重试 5 次仍无回包 · 已送 %d/%d 次", giftDone, giftNeed))
+                        WindUI:Notify({ Title = "积分礼盒箱", Content = "等待服务器回包超时", Duration = 4 })
+                    end
+                    break
+                end
+                if not sendRes then break end
+                if sendRes.Success then
+                    giftDone = giftDone + 1
+                    GiftSetStatus(string.format("赠送中… 已送 %d/%d 次（%d 积分）", giftDone, giftNeed, giftDone * 5))
+                    if giftDone < giftNeed then task.wait(1.2) end
+                else
+                    local code = sendRes.Code or "未知状态"
+                    if code == "LookupExpired" then
+                        GiftSetStatus(string.format("确认过期，重新查找 · 已送 %d/%d 次", giftDone, giftNeed))
+                    elseif code == "TooFast" or code == "Busy" then
+                        GiftSetStatus(string.format("稍等重试（%s）· 已送 %d/%d 次", GiftCodeText(code), giftDone, giftNeed))
+                        task.wait(1.5)
+                    else
+                        local msg = GiftCodeText(code)
+                        GiftSetStatus(string.format("已停止：%s · 已送 %d/%d 次", msg, giftDone, giftNeed))
+                        WindUI:Notify({ Title = "积分礼盒箱", Content = msg, Duration = 4 })
+                        break
+                    end
+                end
+            end
+        end
+        if giftRunning and giftToken == activeToken and giftDone >= giftNeed then
+            giftRunning = false
+            giftLoopActive = false
+            GiftSetStatus(string.format("完成 ✓ 已赠送 %d 次 · %d 积分 → %s", giftDone, giftDone * 5, username))
+            WindUI:Notify({ Title = "积分礼盒箱", Content = string.format("完成 ✓ 已送 %d 积分", giftDone * 5), Duration = 4 })
+            pcall(function() giftNameInput:Set("") end)
+            pcall(function() giftAmountInput:Set("") end)
+            giftUsernameText = ""
+            giftTotalText = ""
+        else
+            if giftToken == activeToken then giftRunning = false end
+            giftLoopActive = false
+        end
+    end)
+end
+
+local function GiftShowConfirm(username, total)
+    if giftConfirmOpen then return end
+    giftConfirmOpen = true
+    local parent = nil
+    pcall(function()
+        if gethui then parent = gethui() end
+    end)
+    if not parent then
+        pcall(function() parent = game:GetService("CoreGui") end)
+    end
+    if not parent then
+        parent = player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui")
+    end
+    local ok, err = pcall(function()
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "GrjzGiftConfirm"
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.DisplayOrder = 2147483647
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.Parent = parent
+
+        local overlay = Instance.new("Frame")
+        overlay.Size = UDim2.fromScale(1, 1)
+        overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        overlay.BackgroundTransparency = 0.45
+        overlay.BorderSizePixel = 0
+        overlay.Active = true
+        overlay.Parent = gui
+
+        local card = Instance.new("Frame")
+        card.Size = UDim2.new(0, 350, 0, 0)
+        card.AutomaticSize = Enum.AutomaticSize.Y
+        card.AnchorPoint = Vector2.new(0.5, 0.5)
+        card.Position = UDim2.fromScale(0.5, 0.5)
+        card.BackgroundColor3 = Color3.fromHex("#181826")
+        card.BackgroundTransparency = 0.03
+        card.BorderSizePixel = 0
+        card.Parent = overlay
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 18)
+        corner.Parent = card
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 1.5
+        stroke.Color = Color3.fromHex("#ff6ec7")
+        stroke.Transparency = 0.35
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Parent = card
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 18)
+        pad.PaddingBottom = UDim.new(0, 18)
+        pad.PaddingLeft = UDim.new(0, 18)
+        pad.PaddingRight = UDim.new(0, 18)
+        pad.Parent = card
+
+        local layout = Instance.new("UIListLayout")
+        layout.FillDirection = Enum.FillDirection.Vertical
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Padding = UDim.new(0, 12)
+        layout.Parent = card
+
+        local title = Instance.new("TextLabel")
+        title.LayoutOrder = 1
+        title.Size = UDim2.new(1, 0, 0, 0)
+        title.AutomaticSize = Enum.AutomaticSize.Y
+        title.BackgroundTransparency = 1
+        title.Font = Enum.Font.GothamBold
+        title.TextSize = 21
+        title.TextColor3 = Color3.new(1, 1, 1)
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Text = "确认赠送"
+        title.Parent = card
+
+        local body = Instance.new("TextLabel")
+        body.LayoutOrder = 2
+        body.Size = UDim2.new(1, 0, 0, 0)
+        body.AutomaticSize = Enum.AutomaticSize.Y
+        body.BackgroundTransparency = 1
+        body.Font = Enum.Font.GothamMedium
+        body.TextSize = 16
+        body.TextColor3 = Color3.fromRGB(235, 235, 245)
+        body.TextWrapped = true
+        body.TextXAlignment = Enum.TextXAlignment.Left
+        body.TextYAlignment = Enum.TextYAlignment.Top
+        body.Text = string.format("请确认你所填的信息是否正确，请再检查一遍。\n\n对方用户名：%s\n赠送总额：%d 积分（每次 5 积分，共 %d 次）\n\n送错概不负责，开发者不负责。", username, total, total / 5)
+        body.Parent = card
+
+        local row = Instance.new("Frame")
+        row.LayoutOrder = 3
+        row.Size = UDim2.new(1, 0, 0, 40)
+        row.BackgroundTransparency = 1
+        row.Parent = card
+
+        local noBtn = Instance.new("TextButton")
+        noBtn.Size = UDim2.new(0.5, -5, 1, 0)
+        noBtn.Position = UDim2.new(0, 0, 0, 0)
+        noBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        noBtn.BackgroundTransparency = 0.85
+        noBtn.BorderSizePixel = 0
+        noBtn.AutoButtonColor = true
+        noBtn.Font = Enum.Font.GothamBold
+        noBtn.TextSize = 17
+        noBtn.TextColor3 = Color3.new(1, 1, 1)
+        noBtn.Text = "我再看看"
+        noBtn.Parent = row
+        local noCorner = Instance.new("UICorner")
+        noCorner.CornerRadius = UDim.new(0, 10)
+        noCorner.Parent = noBtn
+
+        local yesBtn = Instance.new("TextButton")
+        yesBtn.Size = UDim2.new(0.5, -5, 1, 0)
+        yesBtn.Position = UDim2.new(0.5, 5, 0, 0)
+        yesBtn.BackgroundColor3 = Color3.fromHex("#ff6ec7")
+        yesBtn.BorderSizePixel = 0
+        yesBtn.AutoButtonColor = true
+        yesBtn.Font = Enum.Font.GothamBold
+        yesBtn.TextSize = 17
+        yesBtn.TextColor3 = Color3.new(1, 1, 1)
+        yesBtn.Text = "是的"
+        yesBtn.Parent = row
+        local yesCorner = Instance.new("UICorner")
+        yesCorner.CornerRadius = UDim.new(0, 10)
+        yesCorner.Parent = yesBtn
+
+        local decided = false
+        local function CloseDialog()
+            giftConfirmOpen = false
+            if giftConfirmGui then
+                pcall(function() giftConfirmGui:Destroy() end)
+                giftConfirmGui = nil
+            end
+        end
+
+        noBtn.Activated:Connect(function()
+            if decided then return end
+            decided = true
+            CloseDialog()
+            GiftSetStatus("已取消")
+        end)
+
+        yesBtn.Activated:Connect(function()
+            if decided then return end
+            decided = true
+            CloseDialog()
+            GiftStart(username, total)
+        end)
+
+        giftConfirmGui = gui
+    end)
+    if not ok then
+        giftConfirmOpen = false
+        if giftConfirmGui then
+            pcall(function() giftConfirmGui:Destroy() end)
+            giftConfirmGui = nil
+        end
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "弹窗创建失败：" .. tostring(err):sub(1, 60), Duration = 4 })
+    end
+end
+
+local function GiftAskConfirm()
+    if giftRunning or giftLoopActive then
+        WindUI:Notify({ Title = "积分礼盒箱", Content = "正在赠送中 请稍后再点", Duration = 2 })
+        return
+    end
+    if giftConfirmOpen then return end
+    if os.clock() - giftLastStart < 0.5 then return end
+    local username, total = GiftValidateInputs()
+    if not username or not total then return end
+    giftLastStart = os.clock()
+    GiftShowConfirm(username, total)
+end
+
+GiftTab:Button({
+    Title = "开始赠送",
+    Callback = function()
+        GiftAskConfirm()
+    end
+})
+
+GiftTab:Button({
+    Title = "停止赠送",
+    Callback = function()
+        if not giftRunning then
+            if giftLoopActive then
+                WindUI:Notify({ Title = "积分礼盒箱", Content = "上一笔正在收尾 请稍后再点", Duration = 2 })
+            else
+                WindUI:Notify({ Title = "积分礼盒箱", Content = "当前没有在赠送", Duration = 2 })
+            end
+            return
+        end
+        GiftStopAll()
+        GiftSetStatus(string.format("已停止 · 已送 %d/%d 次", giftDone, giftNeed))
+        WindUI:Notify({ Title = "积分礼盒箱", Content = string.format("已停止：已送 %d/%d 次", giftDone, giftNeed), Duration = 3 })
+    end
+})
+
 local obbyMap = {
     {Name = "长途跋涉", Region = "LongWalk"},
     {Name = "简单跑酷", Region = "EazyObby"},
@@ -1478,22 +3243,30 @@ local function CollectRobuxTouchParts(obj)
     return parts
 end
 
-local function HarvestDisasterRobux(hrp)
+local function FindRainHarvestTargets()
     local folder = Workspace:FindFirstChild("RobuxPickFolder")
-    if not folder then return end
+    if not folder then return {} end
+    local targets = {}
+    for _, obj in ipairs(folder:GetChildren()) do
+        local parts = CollectRobuxTouchParts(obj)
+        if #parts > 0 then
+            targets[#targets + 1] = { Object = obj, Parts = parts }
+        end
+    end
+    return targets
+end
+
+local function HarvestDisasterRobux(hrp, targets)
     local now = os.clock()
-    local list = folder:GetChildren()
-    for _, obj in ipairs(list) do
+    for _, target in ipairs(targets) do
+        local obj = target.Object
         local last = rainHarvestLastFire[obj]
         if (not last) or (now - last) >= 0.8 then
-            local parts = CollectRobuxTouchParts(obj)
-            if #parts > 0 then
-                rainHarvestLastFire[obj] = now
-                for _, part in ipairs(parts) do
-                    pcall(function() firetouchinterest(hrp, part, 0) end)
-                    task.wait(0.02)
-                    pcall(function() firetouchinterest(hrp, part, 1) end)
-                end
+            rainHarvestLastFire[obj] = now
+            for _, part in ipairs(target.Parts) do
+                pcall(function() firetouchinterest(hrp, part, 0) end)
+                task.wait(0.02)
+                pcall(function() firetouchinterest(hrp, part, 1) end)
             end
         end
     end
@@ -1518,16 +3291,18 @@ PointsTab:Toggle({
         end
         task.spawn(function()
             while rainHarvestEnabled and rainHarvestToken == token and IsRunActive() do
-                local folder = Workspace:FindFirstChild("RobuxPickFolder")
-                if folder then
+                local targets = FindRainHarvestTargets()
+                if #targets > 0 then
                     if not rainHarvestFoundNotified then
                         rainHarvestFoundNotified = true
+                        rainHarvestEmptyNotified = false
                         WindUI:Notify({ Title = "积分雨收割", Content = "检测到积分正在拾取", Duration = 3 })
                     end
                     local char = player.Character
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if hrp then pcall(HarvestDisasterRobux, hrp) end
-                elseif not rainHarvestEmptyNotified and not rainHarvestFoundNotified then
+                    if hrp then pcall(HarvestDisasterRobux, hrp, targets) end
+                elseif rainHarvestFoundNotified or not rainHarvestEmptyNotified then
+                    rainHarvestFoundNotified = false
                     rainHarvestEmptyNotified = true
                     WindUI:Notify({ Title = "积分雨收割", Content = "当前没有灾难/积分", Duration = 3 })
                 end
@@ -2097,9 +3872,48 @@ task.spawn(function()
     end
 end)
 
+local ALERT_MUTE_PATH = Folder .. "/alert_mute.txt"
+local function LoadMutedServerIds()
+    local set = {}
+    if typeof(readfile) ~= "function" or typeof(isfile) ~= "function" then return set end
+    pcall(function()
+        if not isfile(ALERT_MUTE_PATH) then return end
+        local data = readfile(ALERT_MUTE_PATH)
+        if typeof(data) ~= "string" then return end
+        for line in string.gmatch(data, "[^\r\n]+") do
+            local id = string.match(line, "^%s*(.-)%s*$")
+            if id ~= "" then set[id] = true end
+        end
+    end)
+    return set
+end
+local function SaveMutedServerIds(set)
+    if typeof(writefile) ~= "function" then return end
+    local lines = {}
+    for id in pairs(set) do table.insert(lines, id) end
+    pcall(function() writefile(ALERT_MUTE_PATH, table.concat(lines, "\n")) end)
+end
+local function CurrentJobId()
+    local jobId = nil
+    pcall(function() jobId = game.JobId end)
+    if typeof(jobId) ~= "string" or jobId == "" then return nil end
+    return jobId
+end
+local mutedServerIds = LoadMutedServerIds()
 local alertMuted = false
+local notifiedUids = {}
 local detectedTargets = {}
 local tagLabels = {}
+local identityAlertBind = Instance.new("BindableFunction")
+identityAlertBind.OnInvoke = function()
+    alertMuted = true
+    notifiedUids = {}
+    local jobId = CurrentJobId()
+    if jobId then
+        mutedServerIds[jobId] = true
+        SaveMutedServerIds(mutedServerIds)
+    end
+end
 
 local tagGui = nil
 pcall(function()
@@ -2261,43 +4075,26 @@ local function ProjectTagPoint(cam, pos)
 end
 
 local function NotifyIdentityAlert(hits)
-    local info = {
-        Title = "⚠️ 身份检测提醒",
-        Text = "检测到 " .. table.concat(hits, "、") .. " 在此服务器，请低调使用",
-        Duration = 6,
-        Buttons = {
-            {
-                Text = "不再提醒",
-                Callback = function()
-                    alertMuted = true
-                    notifiedUids = {}
-                end
-            }
-        }
-    }
-    local sent = false
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", info)
-        sent = true
+    local text = "检测到 " .. table.concat(hits, "、") .. " 在此服务器，请低调使用"
+    local ok = pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "⚠️ 身份检测提醒",
+            Text = text,
+            Duration = 10,
+            Button1 = "不再提示",
+            Callback = identityAlertBind
+        })
     end)
-    if not sent then
+    if not ok then
         pcall(function()
             WindUI:Notify({
                 Title = "⚠️ 身份检测提醒",
-                Content = "检测到 " .. table.concat(hits, "、") .. " 在此服务器，请低调使用",
-                Duration = 6,
-                Buttons = {
-                    {
-                        Title = "不再提醒",
-                        Callback = function()
-                            alertMuted = true
-                            notifiedUids = {}
-                        end
-                    }
-                }
+                Content = text,
+                Duration = 6
             })
         end)
     end
+    return ok
 end
 
 TrackConn(RunService.RenderStepped:Connect(function()
@@ -2396,7 +4193,8 @@ task.spawn(function()
         pcall(function() placeId = game.JobId .. "|" .. tostring(game.PlaceId) end)
         if placeId ~= lastPlaceId then
             lastPlaceId = placeId
-            alertMuted = false
+            local jobId = CurrentJobId()
+            alertMuted = jobId ~= nil and mutedServerIds[jobId] == true
             lastKey = ""
             lastNotifyAt = 0
             detectedTargets = {}
