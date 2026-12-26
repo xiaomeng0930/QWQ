@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "1.0.45"
+local SCRIPT_VERSION = "1.0.61"
 local RUN_ID = {}
 
 local function RandomName()
@@ -591,7 +591,7 @@ task.spawn(function()
     end)
 end)
 
-local MainTab = Window:Tab({ Title = "主页", Icon = "home" })
+local MainTab = Window:Tab({ Title = "信息", Icon = "home" })
 
 local lblPoints = MainTab:Paragraph({ Title = "当前积分" })
 local lblRobux = MainTab:Paragraph({ Title = "总取出 rubux" })
@@ -678,7 +678,7 @@ task.spawn(function()
     end
 end)
 
-local PlayerTab = Window:Tab({ Title = "角色", Icon = "user" })
+local PlayerTab = Window:Tab({ Title = "主页", Icon = "user" })
 
 local sprintEnabled = false
 local sprintSavedSpeed = nil
@@ -718,6 +718,7 @@ end))
 
 PlayerTab:Toggle({
     Title = "移动加速",
+    Desc = "移动时按你加成后的最大移速移动",
     Default = false,
     Callback = function(state)
         sprintEnabled = state
@@ -753,6 +754,92 @@ if getgenv then
         sprintMaxSpeed = nil
     end)
 end
+
+local pianoPlaying = false
+local pianoToken = 0
+
+local pianoNotes = {
+    37, 37, 44, 44, 46, 46, 44,
+    42, 42, 41, 41, 39, 39, 37,
+    44, 44, 42, 42, 41, 41, 39,
+    44, 44, 42, 42, 41, 41, 39,
+    37, 37, 44, 44, 46, 46, 44,
+    42, 42, 41, 41, 39, 39, 37,
+}
+local pianoBeat = 0.5
+
+local function StopPiano()
+    pianoPlaying = false
+    pianoToken += 1
+end
+
+local function FindPianoEnv()
+    local pg = player:FindFirstChild("PlayerGui")
+    local gui = pg and pg:FindFirstChild("PianoGui")
+    local main = gui and gui:FindFirstChild("Main", true)
+    if not main then return nil end
+    local ok, env = pcall(getsenv, main)
+    if ok and type(env) == "table" and type(env.PlayNoteClient) == "function" then
+        return env
+    end
+    return nil
+end
+
+TrackCleanup(StopPiano)
+
+PlayerTab:Button({
+    Title = "自动弹奏小星星",
+    Callback = function()
+        if pianoPlaying then
+            WindUI:Notify({ Title = "自动弹奏小星星", Content = "正在演奏中 请稍后再点", Duration = 2 })
+            return
+        end
+        local env = FindPianoEnv()
+        if not env then
+            WindUI:Notify({ Title = "自动弹奏小星星", Content = "未找到钢琴脚本 Main", Duration = 3 })
+            return
+        end
+        if env.PlayingEnabled ~= true then
+            WindUI:Notify({ Title = "自动弹奏小星星", Content = "请先坐到钢琴前进入弹奏状态", Duration = 3 })
+            return
+        end
+        pianoPlaying = true
+        pianoToken += 1
+        local token = pianoToken
+        if not IsRunActive() then
+            pianoPlaying = false
+            return
+        end
+        task.spawn(function()
+            WindUI:Notify({ Title = "自动弹奏小星星", Content = "开始弹奏", Duration = 2 })
+            local t0 = os.clock()
+            local acc = 0
+            for i = 1, #pianoNotes do
+                if not pianoPlaying or pianoToken ~= token or not IsRunActive() then return end
+                if env.PlayingEnabled ~= true then
+                    pianoPlaying = false
+                    WindUI:Notify({ Title = "自动弹奏小星星", Content = "已离开钢琴 停止", Duration = 3 })
+                    return
+                end
+                local d = (t0 + acc) - os.clock()
+                if d > 0 then task.wait(d) end
+                if not pianoPlaying or pianoToken ~= token or not IsRunActive() then return end
+                local ok, err = pcall(env.PlayNoteClient, pianoNotes[i])
+                if not ok then
+                    pianoPlaying = false
+                    WindUI:Notify({ Title = "自动弹奏小星星", Content = "调用失败: " .. tostring(err), Duration = 4 })
+                    return
+                end
+                acc = acc + ((i % 7 == 0) and (pianoBeat * 2) or pianoBeat)
+            end
+            task.wait(pianoBeat * 2)
+            if pianoPlaying and pianoToken == token and IsRunActive() then
+                pianoPlaying = false
+                WindUI:Notify({ Title = "自动弹奏小星星", Content = "演奏完毕", Duration = 3 })
+            end
+        end)
+    end
+})
 
 PlayerTab:Button({
     Title = "重置角色",
@@ -898,7 +985,7 @@ end
 local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
 
 PointsTab:Button({
-    Title = "一键领积分",
+    Title = "领取跑酷奖励",
     Callback = function()
         task.spawn(function()
             if not IsRunActive() then return end
@@ -921,18 +1008,99 @@ PointsTab:Button({
             if beforePoints ~= nil and afterPoints ~= nil then
                 local gain = afterPoints - beforePoints
                 if gain < 0 then gain = 0 end
-                WindUI:Notify({ Title = "一键领积分", Content = "本次增加 +" .. FormatPointValue(gain) .. " 积分", Duration = 4 })
+                WindUI:Notify({ Title = "领取跑酷奖励", Content = "本次增加 +" .. FormatPointValue(gain) .. " 积分", Duration = 4 })
             else
-                WindUI:Notify({ Title = "一键领积分", Content = "奖励已尝试领取", Duration = 3 })
+                WindUI:Notify({ Title = "领取跑酷奖励", Content = "奖励已尝试领取", Duration = 3 })
             end
         end)
     end
 })
 
-PointsTab:Button({
-    Title = "积分雨收割（修复中）",
-    Callback = function()
-        WindUI:Notify({ Title = "积分雨收割", Content = "该功能正在修复中", Duration = 3 })
+local rainHarvestEnabled = false
+local rainHarvestToken = 0
+local rainHarvestFoundNotified = false
+local rainHarvestEmptyNotified = false
+local rainHarvestLastFire = setmetatable({}, { __mode = "k" })
+
+local function StopRainHarvest()
+    rainHarvestEnabled = false
+    rainHarvestToken += 1
+    rainHarvestFoundNotified = false
+    rainHarvestEmptyNotified = false
+    rainHarvestLastFire = setmetatable({}, { __mode = "k" })
+end
+
+local function CollectRobuxTouchParts(obj)
+    local parts = {}
+    if obj:IsA("BasePart") then
+        if obj:FindFirstChild("TouchInterest") then table.insert(parts, obj) end
+        return parts
+    end
+    local ok, desc = pcall(function() return obj:GetDescendants() end)
+    if ok and desc then
+        for _, d in ipairs(desc) do
+            if d:IsA("BasePart") and d:FindFirstChild("TouchInterest") then table.insert(parts, d) end
+        end
+    end
+    return parts
+end
+
+local function HarvestDisasterRobux(hrp)
+    local folder = Workspace:FindFirstChild("RobuxPickFolder")
+    if not folder then return end
+    local now = os.clock()
+    local list = folder:GetChildren()
+    for _, obj in ipairs(list) do
+        local last = rainHarvestLastFire[obj]
+        if (not last) or (now - last) >= 0.8 then
+            local parts = CollectRobuxTouchParts(obj)
+            if #parts > 0 then
+                rainHarvestLastFire[obj] = now
+                for _, part in ipairs(parts) do
+                    pcall(function() firetouchinterest(hrp, part, 0) end)
+                    task.wait(0.02)
+                    pcall(function() firetouchinterest(hrp, part, 1) end)
+                end
+            end
+        end
+    end
+end
+
+TrackCleanup(StopRainHarvest)
+
+PointsTab:Toggle({
+    Title = "积分雨收割",
+    Default = false,
+    Callback = function(state)
+        StopRainHarvest()
+        if not state then
+            WindUI:Notify({ Title = "积分雨收割", Content = "已关闭", Duration = 2 })
+            return
+        end
+        rainHarvestEnabled = true
+        local token = rainHarvestToken
+        if not IsRunActive() then
+            rainHarvestEnabled = false
+            return
+        end
+        task.spawn(function()
+            while rainHarvestEnabled and rainHarvestToken == token and IsRunActive() do
+                local folder = Workspace:FindFirstChild("RobuxPickFolder")
+                if folder then
+                    if not rainHarvestFoundNotified then
+                        rainHarvestFoundNotified = true
+                        WindUI:Notify({ Title = "积分雨收割", Content = "检测到积分正在拾取", Duration = 3 })
+                    end
+                    local char = player.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if hrp then pcall(HarvestDisasterRobux, hrp) end
+                elseif not rainHarvestEmptyNotified and not rainHarvestFoundNotified then
+                    rainHarvestEmptyNotified = true
+                    WindUI:Notify({ Title = "积分雨收割", Content = "当前没有灾难/积分", Duration = 3 })
+                end
+                task.wait(0.05)
+            end
+        end)
     end
 })
 
@@ -1014,7 +1182,7 @@ TeleportTab:Button({
     end
 })
 
-local teleportData = {
+local teleportFallback = {
     {Name = "展示区", Places = {
         {Name = "福利🤑", Pos = Vector3.new(-263, 485, -502)},
         {Name = "服务器动态", Pos = Vector3.new(-201, 481, -591)},
@@ -1054,6 +1222,64 @@ local teleportData = {
         {Name = "管理员小游戏", Pos = Vector3.new(-179, 487, -817)},
     }}
 }
+
+local teleportGroupDefs = {
+    {Key = "Show", Name = "展示区"},
+    {Key = "Entertainment", Name = "娱乐区"},
+    {Key = "Obby", Name = "跑酷区"},
+    {Key = "Minigame", Name = "游戏区"},
+}
+
+local function BuildTeleportGroups(cfg)
+    local groups = {}
+    local used = {}
+    for _, def in ipairs(teleportGroupDefs) do
+        local list = cfg[def.Key]
+        if type(list) == "table" then
+            used[def.Key] = true
+            local places = {}
+            for _, item in ipairs(list) do
+                if type(item) == "table" and item.Name ~= nil and item.Position ~= nil then
+                    table.insert(places, { Name = tostring(item.Name), Pos = item.Position })
+                end
+            end
+            if #places > 0 then
+                table.insert(groups, { Name = def.Name, Places = places })
+            end
+        end
+    end
+    local extraKeys = {}
+    for k, v in pairs(cfg) do
+        if not used[k] and type(v) == "table" then table.insert(extraKeys, k) end
+    end
+    table.sort(extraKeys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, k in ipairs(extraKeys) do
+        local places = {}
+        for _, item in ipairs(cfg[k]) do
+            if type(item) == "table" and item.Name ~= nil and item.Position ~= nil then
+                table.insert(places, { Name = tostring(item.Name), Pos = item.Position })
+            end
+        end
+        if #places > 0 then
+            table.insert(groups, { Name = tostring(k), Places = places })
+        end
+    end
+    return groups
+end
+
+local teleportData = nil
+pcall(function()
+    local rs = game:GetService("ReplicatedStorage")
+    local mod = rs:FindFirstChild("TeleportConfig") or rs:WaitForChild("TeleportConfig", 5)
+    if mod and mod:IsA("ModuleScript") then
+        local ok, cfg = pcall(function() return require(mod) end)
+        if ok and type(cfg) == "table" then
+            local groups = BuildTeleportGroups(cfg)
+            if #groups > 0 then teleportData = groups end
+        end
+    end
+end)
+if not teleportData then teleportData = teleportFallback end
 
 for _, group in ipairs(teleportData) do
     TeleportTab:Section({ Title = group.Name })
@@ -1148,6 +1374,7 @@ TrackCleanup(StopArmWrestling)
 
 MinigameTab:Toggle({
     Title = "自动掰手腕",
+    Desc = "此功能较危险 请故意失误演戏",
     Default = false,
     Callback = function(state)
         StopArmWrestling()
