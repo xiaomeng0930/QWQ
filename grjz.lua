@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "1.0.61"
+local SCRIPT_VERSION = "1.0.70"
 local RUN_ID = {}
 
 local function RandomName()
@@ -755,6 +755,11 @@ if getgenv then
     end)
 end
 
+PlayerTab:Button({
+    Title = "重置角色",
+    Callback = function() if player.Character then player.Character:BreakJoints() end end
+})
+
 local pianoPlaying = false
 local pianoToken = 0
 
@@ -841,10 +846,438 @@ PlayerTab:Button({
     end
 })
 
-PlayerTab:Button({
-    Title = "重置角色",
-    Callback = function() if player.Character then player.Character:BreakJoints() end end
+PlayerTab:Section({ Title = "画画" })
+
+local drawArt = nil
+local drawBusy = false
+local drawSourceText = ""
+local drawRemote = nil
+local drawOpenWait = nil
+local drawSaveWait = nil
+local drawScanCache = nil
+
+local drawStatus = PlayerTab:Paragraph({ Title = "画画状态", Desc = "空闲：填图片地址后点「读取图片」" })
+
+local function DrawSetStatus(text)
+    pcall(function()
+        if drawStatus and drawStatus.SetDesc then drawStatus:SetDesc(tostring(text)) end
+    end)
+end
+
+local drawInput = PlayerTab:Input({
+    Title = "图片地址",
+    Desc = "图床直链 或 本地图片路径",
+    Placeholder = "https://... 或 文件名",
+    Callback = function(v) drawSourceText = tostring(v or "") end
 })
+
+do
+    local ok, rs = pcall(function() return game:GetService("ReplicatedStorage") end)
+    if ok and rs then
+        local dr = rs:FindFirstChild("DataRemotes")
+        if dr then
+            drawRemote = dr:FindFirstChild("DrawingPaper") or dr:WaitForChild("DrawingPaper", 5)
+        end
+    end
+end
+
+if drawRemote then
+    TrackConn(drawRemote.OnClientEvent:Connect(function(act, data)
+        if type(data) ~= "table" then return end
+        if act == "Paper" and drawOpenWait and data.RequestId == drawOpenWait.RequestId then
+            drawOpenWait.result = { ok = true, data = data }
+        elseif act == "Saved" and drawSaveWait and data.RequestId == drawSaveWait.RequestId and data.Id == drawSaveWait.Id then
+            drawSaveWait.result = { ok = true, data = data }
+        elseif act == "Error" then
+            if data.Action == "Open" and drawOpenWait then
+                drawOpenWait.result = { ok = false, msg = tostring(data.Text or "") .. " " .. tostring(data.Code or "") }
+            elseif data.Action == "Save" and drawSaveWait and data.RequestId == drawSaveWait.RequestId then
+                drawSaveWait.result = { ok = false, msg = tostring(data.Text or "") .. " " .. tostring(data.Code or "") }
+            end
+        end
+    end))
+end
+
+local drawWidths = { 2, 4, 8, 14, 24 }
+local drawLevels = { 6, 7, 8, 10, 12, 14, 17, 20, 24 }
+local drawMaxPairs = 14000
+
+local function DrawBuildStrokes(iw, ih, buf)
+    local function px(x, y)
+        local i = (y * iw + x) * 4
+        return buffer.readu8(buf, i), buffer.readu8(buf, i + 1), buffer.readu8(buf, i + 2), buffer.readu8(buf, i + 3)
+    end
+    local sc = math.min(700 / iw, 450 / ih)
+    local ox, oy = (700 - iw * sc) / 2, (450 - ih * sc) / 2
+    for _, cell in ipairs(drawLevels) do
+        local cols, rows = math.floor(700 / cell), math.floor(450 / cell)
+        local cw, ch = 700 / cols, 450 / rows
+        local grid, usedMap, runs, used = {}, {}, 0, 0
+        for r = 1, rows do
+            local row, prev = {}, nil
+            for c = 1, cols do
+                local sr, sg2, sb, sw, cnt = 0, 0, 0, 0, 0
+                for j = 0, 2 do
+                    for i = 0, 2 do
+                        local u = math.floor(((c - 1) * cw + cw * (0.2 + 0.3 * i) - ox) / sc)
+                        local v = math.floor(((r - 1) * ch + ch * (0.2 + 0.3 * j) - oy) / sc)
+                        if u >= 0 and u < iw and v >= 0 and v < ih then
+                            local rr, gg, bb, aa = px(u, v)
+                            cnt = cnt + 1
+                            sw = sw + aa
+                            sr = sr + rr * aa
+                            sg2 = sg2 + gg * aa
+                            sb = sb + bb * aa
+                        end
+                    end
+                end
+                local key = nil
+                if cnt > 0 and sw / cnt >= 128 then
+                    local r5 = math.floor(sr / sw / 32)
+                    local g5 = math.floor(sg2 / sw / 32)
+                    local b5 = math.floor(sb / sw / 32)
+                    if r5 > 7 then r5 = 7 end
+                    if g5 > 7 then g5 = 7 end
+                    if b5 > 7 then b5 = 7 end
+                    key = (r5 * 8 + g5) * 8 + b5
+                end
+                row[c] = key
+                if key then
+                    if not usedMap[key] then usedMap[key] = true; used = used + 1 end
+                    if key ~= prev then runs = runs + 1 end
+                end
+                prev = key
+            end
+            grid[r] = row
+        end
+        if 3 * runs - used <= drawMaxPairs then
+            local target = math.max(cw, ch) * 0.99
+            local wIdx = 5
+            for i = 1, 5 do
+                if drawWidths[i] >= target then wIdx = i; break end
+            end
+            local segs = {}
+            for r = 1, rows do
+                local row, c = grid[r], 1
+                while c <= cols do
+                    local v = row[c]
+                    if v then
+                        local s = c
+                        while c < cols and row[c + 1] == v do c = c + 1 end
+                        local list = segs[v]
+                        if not list then list = {}; segs[v] = list end
+                        list[#list + 1] = { math.floor((s - 0.5) * 1000 / cols + 0.5), math.floor((c - 0.5) * 1000 / cols + 0.5), math.floor((r - 0.5) * 1000 / rows + 0.5) }
+                    end
+                    c = c + 1
+                end
+            end
+            local ids = {}
+            for id in pairs(segs) do ids[#ids + 1] = id end
+            table.sort(ids)
+            local strokes, segCount = {}, 0
+            for _, id in ipairs(ids) do
+                local r5, g5, b5 = math.floor(id / 64), math.floor(id / 8) % 8, id % 8
+                local st = { 3 * 16777216 + (r5 * 32 + 16) * 65536 + (g5 * 32 + 16) * 256 + (b5 * 32 + 16), wIdx }
+                local list = segs[id]
+                for i = 1, #list do
+                    local g = list[i]
+                    if i > 1 then
+                        st[#st + 1] = 1001
+                        st[#st + 1] = 1001
+                    end
+                    st[#st + 1] = g[1]
+                    st[#st + 1] = g[3]
+                    st[#st + 1] = g[2]
+                    st[#st + 1] = g[3]
+                    segCount = segCount + 1
+                end
+                strokes[#strokes + 1] = st
+            end
+            return strokes, cols, rows, segCount, used, wIdx
+        end
+    end
+    return nil
+end
+
+local function DrawGetEditableImage(source, data)
+    local okSvc, AS = pcall(function() return game:GetService("AssetService") end)
+    if not okSvc or not AS then return nil, "没有 AssetService" end
+    local lastErr
+    local function fromUri(u)
+        local ok, r = pcall(function() return AS:CreateEditableImageAsync(Content.fromUri(u)) end)
+        if ok and r then return r end
+        lastErr = r
+        ok, r = pcall(function() return AS:CreateEditableImageAsync(u) end)
+        if ok and r then return r end
+        lastErr = r
+        return nil
+    end
+    if type(writefile) == "function" and type(getcustomasset) == "function" then
+        local tmp = "autodraw_" .. tostring(math.random(100000, 999999)) .. ".png"
+        if not pcall(writefile, tmp, data) then return nil, "writefile 失败" end
+        local ok, asset = pcall(getcustomasset, tmp)
+        if not ok or type(asset) ~= "string" then return nil, "getcustomasset 失败: " .. tostring(asset) end
+        local ei = fromUri(asset)
+        if ei then return ei end
+    end
+    if source:lower():match("^https?://") then
+        local ei = fromUri(source)
+        if ei then return ei end
+    end
+    return nil, tostring(lastErr)
+end
+
+local function DrawScanImages()
+    if drawScanCache then return drawScanCache end
+    local out, nodes = {}, 0
+    local function walk(root, depth)
+        if nodes > 800 or depth < 0 then return end
+        local ok, items = pcall(listfiles, root)
+        if not ok or type(items) ~= "table" then return end
+        for _, it in ipairs(items) do
+            if type(it) == "string" then
+                nodes = nodes + 1
+                local p = it
+                if root ~= "." and it:sub(1, #root + 1) ~= root .. "/" then p = root .. "/" .. it end
+                local lower = p:lower()
+                if lower:match("%.png$") or lower:match("%.jpe?g$") or lower:match("%.bmp$") or lower:match("%.webp$") then
+                    out[#out + 1] = p
+                elseif depth > 0 then
+                    local ok2, sub = pcall(listfiles, p)
+                    if ok2 and type(sub) == "table" then walk(p, depth - 1) end
+                end
+            end
+        end
+    end
+    walk(".", 3)
+    drawScanCache = out
+    return out
+end
+
+local function DrawFindPaper()
+    local char = player.Character
+    if char then
+        for _, d in ipairs(char:GetChildren()) do
+            if d:IsA("Tool") and type(d:GetAttribute("DrawingPaperId")) == "string" then return d, true end
+        end
+    end
+    local bp = player:FindFirstChild("Backpack")
+    if bp then
+        for _, d in ipairs(bp:GetChildren()) do
+            if d:IsA("Tool") and type(d:GetAttribute("DrawingPaperId")) == "string" then return d, false end
+        end
+    end
+    return nil, false
+end
+
+local function DrawDoRead()
+    if drawBusy then DrawSetStatus("正在处理中…") return end
+    local source = drawSourceText or ""
+    if drawInput then
+        local okv, v = pcall(function() return drawInput.Value end)
+        if okv and type(v) == "string" then source = v end
+    end
+    source = tostring(source):match("^%s*(.-)%s*$")
+    if source == "" then DrawSetStatus("先在图片地址里填图床直链或本地路径") return end
+    drawBusy = true
+    DrawSetStatus("读取图片中…")
+    local okAll, errAll = pcall(function()
+        local data
+        if source:lower():match("^https?://") then
+            local ok, body = pcall(function() return game:HttpGet(source) end)
+            if not ok then error("下载失败: " .. tostring(body), 0) end
+            data = body
+        else
+            if type(readfile) ~= "function" then error("没有 readfile", 0) end
+            local tries, seen = {}, {}
+            local function add(p)
+                if p and p ~= "" and not seen[p] then
+                    seen[p] = true
+                    tries[#tries + 1] = p
+                end
+            end
+            local function strip(p)
+                p = p:gsub("^/storage/emulated/0/", "")
+                p = p:gsub("^/sdcard/", "")
+                p = p:gsub("^Delta/Workspace/", "")
+                return p
+            end
+            add(source)
+            local rel = strip(source)
+            if rel ~= source then add(rel) end
+            local name = source:match("([^/\\]+)$")
+            if name then
+                add(name)
+                add("Delta/Workspace/" .. rel)
+                add("Workspace/" .. rel)
+                add("Delta/Workspace/" .. name)
+                add("Workspace/" .. name)
+            end
+            local sd = source:gsub("^/storage/emulated/0", "/sdcard")
+            add(sd)
+            local lastErr = "?"
+            local function tryPath(p)
+                local ok, body = pcall(readfile, p)
+                if ok and type(body) == "string" and #body > 0 then
+                    data = body
+                    return true
+                end
+                lastErr = body
+                return false
+            end
+            for _, p in ipairs(tries) do
+                if tryPath(p) then break end
+            end
+            if not data then
+                local images = DrawScanImages()
+                local wantRel, wantName = rel:lower(), (name or ""):lower()
+                local found = nil
+                for _, p in ipairs(images) do
+                    local lp = p:lower()
+                    if lp == wantRel or lp:sub(-#wantRel - 1) == "/" .. wantRel then
+                        found = p
+                        break
+                    end
+                end
+                if not found and wantName ~= "" then
+                    for _, p in ipairs(images) do
+                        if p:lower():match("([^/]+)$") == wantName then
+                            found = p
+                            break
+                        end
+                    end
+                end
+                if found then tryPath(found) end
+            end
+            if not data then
+                local images = DrawScanImages()
+                local diag = " [img=" .. #images .. "]"
+                for i = 1, math.min(2, #images) do
+                    diag = diag .. " " .. images[i]
+                end
+                error("读文件失败: " .. tostring(lastErr) .. diag, 0)
+            end
+        end
+        if type(data) ~= "string" or #data < 16 then error("数据为空", 0) end
+        if #data > 4 * 1024 * 1024 then error("图片超过 4MB", 0) end
+        local ei, e = DrawGetEditableImage(source, data)
+        if not ei then error("加载图片失败: " .. tostring(e), 0) end
+        local sz = ei.Size
+        local iw, ih = sz.X, sz.Y
+        if iw * ih == 0 then error("图片尺寸为 0", 0) end
+        if iw * ih > 1600000 then error(string.format("图太大 %dx%d", iw, ih), 0) end
+        local buf = ei:ReadPixelsBuffer(Vector2.zero, sz)
+        if not buf then error("ReadPixelsBuffer 返回空", 0) end
+        local strokes, cols, rows, segs, colors = DrawBuildStrokes(iw, ih, buf)
+        if not strokes then error("图片太复杂，超出笔迹上限", 0) end
+        drawArt = { strokes = strokes, segs = segs, colors = colors, cols = cols, rows = rows }
+        DrawSetStatus(string.format("已读取 %dx%d · 网格 %d×%d · %d色 · %d段", iw, ih, cols, rows, colors, segs))
+    end)
+    drawBusy = false
+    if not okAll then
+        local msg = tostring(errAll)
+        DrawSetStatus(msg)
+        WindUI:Notify({ Title = "自动画画", Content = msg, Duration = 4 })
+    end
+end
+
+local function DrawDoDraw()
+    if drawBusy then DrawSetStatus("正在处理中…") return end
+    if not drawArt then
+        DrawSetStatus("先点「读取图片」")
+        WindUI:Notify({ Title = "自动画画", Content = "先点「读取图片」", Duration = 3 })
+        return
+    end
+    if not drawRemote then
+        DrawSetStatus("找不到 DrawingPaper 远程，进游戏后重载脚本")
+        WindUI:Notify({ Title = "自动画画", Content = "找不到 DrawingPaper 远程", Duration = 3 })
+        return
+    end
+    local tool, equipped = DrawFindPaper()
+    if not tool then
+        DrawSetStatus("没检测到画纸：先把画纸拿在手上")
+        WindUI:Notify({ Title = "自动画画", Content = "没检测到画纸：先把画纸拿在手上", Duration = 3 })
+        return
+    end
+    if not equipped then
+        DrawSetStatus("画纸在背包里，先拿在手上")
+        WindUI:Notify({ Title = "自动画画", Content = "画纸在背包里，先拿在手上", Duration = 3 })
+        return
+    end
+    if tool:GetAttribute("DrawingPaperAlbum") == true then
+        DrawSetStatus("这是画册不是画纸")
+        WindUI:Notify({ Title = "自动画画", Content = "这是画册不是画纸", Duration = 3 })
+        return
+    end
+    if tool:GetAttribute("DrawingPaperReadOnly") == true then
+        DrawSetStatus("这张画纸是只读的")
+        WindUI:Notify({ Title = "自动画画", Content = "这张画纸是只读的", Duration = 3 })
+        return
+    end
+    local paperId = tool:GetAttribute("DrawingPaperId")
+    drawBusy = true
+    DrawSetStatus("打开画纸中…")
+    local okAll, errAll = pcall(function()
+        drawOpenWait = { RequestId = math.random(100000000, 999999999) }
+        drawRemote:FireServer("Open", tool, false, drawOpenWait.RequestId, paperId)
+        local t0 = os.clock()
+        while not drawOpenWait.result and os.clock() - t0 < 8 do
+            if not IsRunActive() then error("脚本已重载", 0) end
+            task.wait(0.05)
+        end
+        local r = drawOpenWait.result
+        drawOpenWait = nil
+        if not r then error("打开超时", 0) end
+        if not r.ok then error("打开失败: " .. r.msg, 0) end
+        local d = r.data
+        if d.ReadOnly then error("画纸只读", 0) end
+        if d.Portrait then error("这是竖版画纸，先在画纸界面切成横版再试", 0) end
+        local strokes = {}
+        for i = 1, #drawArt.strokes do strokes[i] = drawArt.strokes[i] end
+        DrawSetStatus("提交中… " .. drawArt.segs .. " 段")
+        drawSaveWait = { RequestId = math.random(100000000, 999999999), Id = d.Id }
+        drawRemote:FireServer("Save", d.Id, d.Revision, strokes, drawSaveWait.RequestId, false)
+        local t1 = os.clock()
+        while not drawSaveWait.result and os.clock() - t1 < 15 do
+            if not IsRunActive() then error("脚本已重载", 0) end
+            task.wait(0.05)
+        end
+        pcall(function() drawRemote:FireServer("LiveEnd", d.Id) end)
+        local s = drawSaveWait.result
+        drawSaveWait = nil
+        if not s then error("保存超时", 0) end
+        if not s.ok then error("保存失败: " .. s.msg, 0) end
+        local tip = ""
+        if s.data.AddedToAlbum then tip = " · 已存入画册" end
+        DrawSetStatus(string.format("完成 ✓ %d 段 %d 色 · 版本 → %s%s", drawArt.segs, drawArt.colors, tostring(s.data.Revision), tip))
+        WindUI:Notify({ Title = "自动画画", Content = "完成 ✓ 已保存到画纸", Duration = 3 })
+    end)
+    drawBusy = false
+    drawOpenWait = nil
+    drawSaveWait = nil
+    if not okAll then
+        local msg = tostring(errAll)
+        DrawSetStatus(msg)
+        WindUI:Notify({ Title = "自动画画", Content = msg, Duration = 4 })
+    end
+end
+
+PlayerTab:Button({
+    Title = "读取图片",
+    Callback = function()
+        if drawBusy then WindUI:Notify({ Title = "自动画画", Content = "正在处理中 请稍后再点", Duration = 2 }) return end
+        task.spawn(DrawDoRead)
+    end
+})
+
+PlayerTab:Button({
+    Title = "开始画",
+    Callback = function()
+        if drawBusy then WindUI:Notify({ Title = "自动画画", Content = "正在处理中 请稍后再点", Duration = 3 }) return end
+        task.spawn(DrawDoDraw)
+    end
+})
+
 
 local function ReadCurrentPoints()
     local points = nil
