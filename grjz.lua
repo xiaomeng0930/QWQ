@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.18"
+local SCRIPT_VERSION = "4.2.19"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -282,24 +282,26 @@ pcall(function()
   if WindUI.DropdownGui then WindUI.DropdownGui.DisplayOrder = 1000000000 end
   if WindUI.TooltipGui then WindUI.TooltipGui.DisplayOrder = 1000000000 end
 end)
-local ICON_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/zgr.jpg"
-local ICON_PATH = Folder .. "/xfqUI.jpg"
-local LEGACY_ICON_PATH = Folder .. "/assets/xfqUI.jpg"
-local BADGE_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/Roblox_Verified_Badge.png"
-local BADGE_PATH = Folder .. "/verified_badge.png"
-local DEFAULT_BALL_ICON = "rbxasset://textures/ui/LuaApp/graphic/player.png"
-local iconAsset = nil
-local ballRef = nil
-local function IsJpeg(data)
+local AssetInit = {
+  ICON_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/zgr.jpg",
+  ICON_PATH = Folder .. "/xfqUI.jpg",
+  LEGACY_ICON_PATH = Folder .. "/assets/xfqUI.jpg",
+  BADGE_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/Roblox_Verified_Badge.png",
+  BADGE_PATH = Folder .. "/verified_badge.png",
+  DEFAULT_BALL_ICON = "rbxasset://textures/ui/LuaApp/graphic/player.png",
+  iconAsset = nil,
+  ballRef = nil,
+}
+function AssetInit.IsJpeg(data)
   if typeof(data) ~= "string" then return false end
   local h = data:sub(1, 3)
   return h == "\255\216\255" and #data > 100
 end
-local function IsPngData(data)
+function AssetInit.IsPngData(data)
   if typeof(data) ~= "string" then return false end
   return #data > 100 and data:sub(1, 8) == string.char(137) .. "PNG\r\n" .. string.char(26) .. "\n"
 end
-local function DownloadRaw(url)
+function AssetInit.DownloadRaw(url)
   if syn and syn.request then
     local ok, data = pcall(function()
       local res = syn.request({Url = url, Method = "GET"})
@@ -318,7 +320,7 @@ local function DownloadRaw(url)
   if ok and typeof(data) == "string" and #data > 0 then return data end
   return nil
 end
-local function ClearIconCache()
+function AssetInit.ClearIconCache()
   pcall(function()
     if typeof(listfiles) ~= "function" or typeof(delfile) ~= "function" then return end
     local dirs = { Folder, Folder .. "/assets" }
@@ -339,7 +341,7 @@ local function ClearIconCache()
     end
   end)
 end
-local function ApplyBallImage(target, asset)
+function AssetInit.ApplyBallImage(target, asset)
   if not target or not asset or asset == "" then return end
   pcall(function()
     target.Image = asset
@@ -352,16 +354,15 @@ local function ApplyBallImage(target, asset)
     end
   end)
 end
-local function LoadBallIconAsset()
+function AssetInit.LoadBallIconAsset()
   if typeof(getcustomasset) ~= "function" then return nil end
-  local aok, id = pcall(getcustomasset, ICON_PATH)
+  local aok, id = pcall(getcustomasset, AssetInit.ICON_PATH)
   if aok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then
     return tostring(id)
   end
   return nil
 end
-ClearIconCache()
-local function BuildTheme(h1, h2, h3)
+AssetInit.ClearIconCache()local function BuildTheme(h1, h2, h3)
   return {
     Name = "AnimeGlass",
     Accent = WindUI:Gradient({ ["0"] = {Color=Color3.fromHex(h1),Transparency=0}, ["100"] = {Color=Color3.fromHex(h2),Transparency=0} }, {Rotation=45}),
@@ -783,26 +784,26 @@ task.spawn(function()
   for i = 1, #HD_PATHS do
     if not FileHas(HD_PATHS[i], IsBgJpeg) then bgNeed[#bgNeed + 1] = i end
   end
-  local iconOk, iconData = FileHas(ICON_PATH, IsJpeg)
+  local iconOk, iconData = FileHas(AssetInit.ICON_PATH, AssetInit.IsJpeg)
   local legacyExists = false
-  if typeof(isfile) == "function" then pcall(function() legacyExists = isfile(LEGACY_ICON_PATH) end) end
+  if typeof(isfile) == "function" then pcall(function() legacyExists = isfile(AssetInit.LEGACY_ICON_PATH) end) end
   if legacyExists then
     if not iconOk then
-      local legacyOk, legacyData = FileHas(LEGACY_ICON_PATH, IsJpeg)
+      local legacyOk, legacyData = FileHas(AssetInit.LEGACY_ICON_PATH, AssetInit.IsJpeg)
       if legacyOk and typeof(writefile) == "function" then
-        local okW = pcall(writefile, ICON_PATH, legacyData)
+        local okW = pcall(writefile, AssetInit.ICON_PATH, legacyData)
         if not okW then
           pcall(function()
-            if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(ICON_PATH) then delfile(ICON_PATH) end
+            if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(AssetInit.ICON_PATH) then delfile(AssetInit.ICON_PATH) end
           end)
-          okW = pcall(writefile, ICON_PATH, legacyData)
+          okW = pcall(writefile, AssetInit.ICON_PATH, legacyData)
         end
         if okW then iconOk = true iconData = legacyData end
       end
     end
-    if iconOk and typeof(delfile) == "function" then pcall(delfile, LEGACY_ICON_PATH) end
+    if iconOk and typeof(delfile) == "function" then pcall(delfile, AssetInit.LEGACY_ICON_PATH) end
   end
-  local badgeOk = FileHas(BADGE_PATH, IsPngData)
+  local badgeOk = FileHas(AssetInit.BADGE_PATH, AssetInit.IsPngData)
   local needIcon = not iconOk
   local needBadge = not badgeOk
   local hadInit = (#bgNeed > 0) or needIcon or needBadge
@@ -904,14 +905,14 @@ task.spawn(function()
   if needIcon then
     if not IsRunActive() then if initPop then initPop.destroy() end return end
     local t0 = os.clock()
-    local data = DownloadRaw(ICON_URL)
-    if data and IsJpeg(data) and typeof(writefile) == "function" then
-      local okW = pcall(writefile, ICON_PATH, data)
+    local data = AssetInit.DownloadRaw(AssetInit.ICON_URL)
+    if data and AssetInit.IsJpeg(data) and typeof(writefile) == "function" then
+      local okW = pcall(writefile, AssetInit.ICON_PATH, data)
       if not okW then
         pcall(function()
-          if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(ICON_PATH) then delfile(ICON_PATH) end
+          if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(AssetInit.ICON_PATH) then delfile(AssetInit.ICON_PATH) end
         end)
-        okW = pcall(writefile, ICON_PATH, data)
+        okW = pcall(writefile, AssetInit.ICON_PATH, data)
       end
       if okW then iconOk = true iconData = data end
     end
@@ -920,24 +921,24 @@ task.spawn(function()
   if needBadge then
     if not IsRunActive() then if initPop then initPop.destroy() end return end
     local t0 = os.clock()
-    local data = DownloadRaw(BADGE_URL)
-    if data and IsPngData(data) and typeof(writefile) == "function" then
-      local okW = pcall(writefile, BADGE_PATH, data)
+    local data = AssetInit.DownloadRaw(AssetInit.BADGE_URL)
+    if data and AssetInit.IsPngData(data) and typeof(writefile) == "function" then
+      local okW = pcall(writefile, AssetInit.BADGE_PATH, data)
       if not okW then
         pcall(function()
-          if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(BADGE_PATH) then delfile(BADGE_PATH) end
+          if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(AssetInit.BADGE_PATH) then delfile(AssetInit.BADGE_PATH) end
         end)
-        okW = pcall(writefile, BADGE_PATH, data)
+        okW = pcall(writefile, AssetInit.BADGE_PATH, data)
       end
       if okW then badgeOk = true end
     end
     StepDone(t0)
   end
   if iconOk then
-    local id = LoadBallIconAsset()
+    local id = AssetInit.LoadBallIconAsset()
     if id then
-      iconAsset = id
-      if ballRef then ApplyBallImage(ballRef, iconAsset) end
+      AssetInit.iconAsset = id
+      if AssetInit.ballRef then AssetInit.ApplyBallImage(AssetInit.ballRef, AssetInit.iconAsset) end
     end
   end
   local failed = false
@@ -1098,7 +1099,7 @@ end
 do
 local function LoadVerifiedBadgeAsset()
   if typeof(getcustomasset) ~= "function" then return nil end
-  local ok, id = pcall(getcustomasset, BADGE_PATH)
+  local ok, id = pcall(getcustomasset, AssetInit.BADGE_PATH)
   if ok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then return tostring(id) end
   return nil
 end
@@ -1413,14 +1414,14 @@ ball.Size = UDim2.fromOffset(BALL_SIZE, BALL_SIZE)
 ball.Position = UDim2.new(0, 30, 0.5, -BALL_SIZE / 2)
 ball.BackgroundColor3 = Color3.fromHex("#0f0f1a")
 ball.BackgroundTransparency = 0.05
-ball.Image = DEFAULT_BALL_ICON
+ball.Image = AssetInit.DEFAULT_BALL_ICON
 ball.ImageTransparency = 0
 ball.ImageColor3 = Color3.new(1, 1, 1)
 ball.ScaleType = Enum.ScaleType.Crop
 ball.ZIndex = 10
 ball.Active = true
 ball.Parent = ballGui
-ballRef = ball
+AssetInit.ballRef = ball
 local ballCorner = Instance.new("UICorner")
 ballCorner.CornerRadius = SettingsStore.Corner(SettingsStore.BallShape)
 ballCorner.Parent = ball
@@ -5578,6 +5579,7 @@ PlayerTab:Button({
   end
 })
 PlayerTab:Section({ Title = "画画" })
+do
 local drawArt = nil
 local drawBusy = false
 local drawSourceText = ""
@@ -5997,6 +5999,7 @@ PlayerTab:Button({
     task.spawn(DrawDoDraw)
   end
 })
+end
 local function ReadCurrentPoints()
   local points = nil
   pcall(function()
@@ -6024,6 +6027,7 @@ local function FormatPointValue(n)
   if n == math.floor(n) then return tostring(math.floor(n)) end
   return tostring(math.floor(n * 100 + 0.5) / 100)
 end
+do
 local GiftTab = Window:Tab({ Title = "积分礼盒箱", Icon = "gift" })
 GiftTab:Paragraph({
   Title = "作用说明",
@@ -7253,6 +7257,7 @@ GiftTab:Button({
     WindUI:Notify({ Title = "积分礼盒箱", Content = string.format("已停止：已送 %d/%d 次", giftDone, giftNeed), Duration = 3 })
   end
 })
+end
 local obbyMap = {
   {Name = "长途跋涉", Region = "LongWalk"},
   {Name = "简单跑酷", Region = "EazyObby"},
@@ -8169,6 +8174,7 @@ SettingsTab:Button({
   end,
 })
 Window:SelectTab(1)
+do
 local function StyleFeatureSmallText()
   local main = nil
   pcall(function() main = Window and Window.UIElements and Window.UIElements.Main end)
@@ -8205,6 +8211,7 @@ task.spawn(function()
   task.wait(1.5)
   StyleFeatureSmallText()
 end)
+end
 task.spawn(function()
   task.wait(0.5)
   if not IsRunActive() then return end
