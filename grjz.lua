@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.16"
+local SCRIPT_VERSION = "4.2.17"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -489,6 +489,7 @@ local Window = WindUI:CreateWindow({
 pcall(function() Window:SetBackgroundTransparency(0.38) end)
 pcall(function() WindUI:ToggleAcrylic(false) end)
 local windowReady = false
+local bgLoadFailed = false
 local ballGuiRef = nil
 local tagGuiRef = nil
 local function ShowMainWindow()
@@ -518,9 +519,10 @@ pcall(function()
   end
 end)
 task.spawn(function()
-  while not windowReady and IsRunActive() do
+  while IsRunActive() do
+    if windowReady and not bgLoadFailed then break end
     local main = Window and Window.UIElements and Window.UIElements.Main
-    if main and main.Visible then main.Visible = false end
+    if not windowReady and main and main.Visible then main.Visible = false end
     pcall(function() WindUI:ToggleAcrylic(false) end)
     task.wait(0.03)
   end
@@ -858,6 +860,24 @@ task.spawn(function()
       destroy = function() pcall(function() gui:Destroy() end) end,
     }
   end
+  local function FailBackground()
+    bgLoadFailed = true
+    pcall(function()
+      local root = Window and Window.UIElements and Window.UIElements.Main
+      local bg = root and (root:FindFirstChild("Background") or root)
+      if bg then
+        for _, c in ipairs(bg:GetChildren()) do
+          if c:IsA("ImageLabel") and c.Name ~= "Blur" then
+            c.Visible = false
+            pcall(function() c.Image = "" end)
+            if string.find(c.Name, "Live") or string.find(c.Name, "Bg") then
+              pcall(function() c:Destroy() end)
+            end
+          end
+        end
+      end
+    end)
+  end
   local need = {}
   for i = 1, #HD_PATHS do
     local okFile = false
@@ -906,6 +926,7 @@ task.spawn(function()
         task.wait(1.5)
         initPop.destroy()
       end
+      FailBackground()
       ShowMainWindow()
       return
     end
@@ -927,6 +948,7 @@ task.spawn(function()
   end
   if not okAll then
     if initPop then initPop.destroy() end
+    FailBackground()
     ShowMainWindow()
     return
   end
