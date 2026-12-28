@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.14"
+local SCRIPT_VERSION = "4.2.15"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -437,7 +437,7 @@ local function BuildTheme(h1, h2, h3)
     TabIconTransparency = 0.4,
     TabIconTransparencyActive = 0.1,
     ElementTitle = Color3.fromHex("#EAF4FF"),
-    ElementDesc = Color3.fromHex("#94AFCB"),
+    ElementDesc = Color3.fromHex("#F2F8FF"),
     ElementIcon = Color3.fromHex("#D8ECFF"),
     PopupBackground = Color3.fromHex("#0D192B"),
     PopupTitle = Color3.fromHex("#EAF4FF"),
@@ -490,9 +490,11 @@ pcall(function() Window:SetBackgroundTransparency(0.38) end)
 pcall(function() WindUI:ToggleAcrylic(false) end)
 local windowReady = false
 local ballGuiRef = nil
+local tagGuiRef = nil
 local function ShowMainWindow()
   windowReady = true
   pcall(function() if ballGuiRef then ballGuiRef.Enabled = true end end)
+  pcall(function() if tagGuiRef then tagGuiRef.Enabled = true end end)
   pcall(function()
     if not WindUI then return end
     if WindUI.ScreenGui then WindUI.ScreenGui.Enabled = true end
@@ -8157,6 +8159,42 @@ SettingsTab:Button({
   end,
 })
 Window:SelectTab(1)
+local function StyleFeatureSmallText()
+  local main = nil
+  pcall(function() main = Window and Window.UIElements and Window.UIElements.Main end)
+  if not main then return end
+  local descR, descG, descB = 0.949, 0.973, 1
+  local function EdgeRGB(r, g, b, tr, tg, tb) return math.abs(r - tr) <= 0.07 and math.abs(g - tg) <= 0.07 and math.abs(b - tb) <= 0.07 end
+  for _, obj in ipairs(main:GetDescendants()) do
+    if obj:IsA("TextLabel") and not obj:FindFirstChild("GrjzSmallTextStroke") and not obj:FindFirstChildOfClass("UIGradient") then
+      local tp = obj.TextTransparency or 0
+      local c = obj.TextColor3
+      local isDescColor = EdgeRGB(c.R, c.G, c.B, descR, descG, descB)
+      if (tp >= 0.15 and tp <= 0.9) or isDescColor then
+        pcall(function()
+          obj.TextTransparency = 0
+          if isDescColor then obj.TextColor3 = Color3.fromRGB(242, 248, 255) end
+          local st = Instance.new("UIStroke")
+          st.Name = "GrjzSmallTextStroke"
+          st.Color = Color3.fromRGB(6, 14, 28)
+          st.Transparency = 0.18
+          st.Thickness = 1.4
+          st.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+          st.Parent = obj
+        end)
+      end
+    end
+  end
+end
+task.spawn(function()
+  while not windowReady and IsRunActive() do task.wait(0.1) end
+  if not IsRunActive() then return end
+  StyleFeatureSmallText()
+  task.wait(0.4)
+  StyleFeatureSmallText()
+  task.wait(1.5)
+  StyleFeatureSmallText()
+end)
 task.spawn(function()
   task.wait(0.5)
   if not IsRunActive() then return end
@@ -8269,9 +8307,13 @@ pcall(function()
   tagGui.ResetOnSpawn = false
   tagGui.IgnoreGuiInset = true
   tagGui.DisplayOrder = 2147483000
+  tagGui.Enabled = false
   tagGui.Parent = game:GetService("CoreGui")
 end)
-if tagGui then MarkUI(tagGui) end
+if tagGui then
+  MarkUI(tagGui)
+  tagGuiRef = tagGui
+end
 local function GetTagTextColor(role)
   if role == "创作者" then return Color3.fromRGB(255, 221, 70) end
   if role == "开发者" then return Color3.fromRGB(255, 92, 244) end
@@ -8523,6 +8565,8 @@ TrackConn(RunService.RenderStepped:Connect(function()
   end
 end))
 task.spawn(function()
+  while not windowReady and IsRunActive() do task.wait(0.1) end
+  if not IsRunActive() then return end
   local lastKey = ""
   local lastNotifyAt = 0
   local lastPlaceId = nil
