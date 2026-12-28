@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.15"
+local SCRIPT_VERSION = "4.2.16"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8177,8 +8177,8 @@ local function StyleFeatureSmallText()
           local st = Instance.new("UIStroke")
           st.Name = "GrjzSmallTextStroke"
           st.Color = Color3.fromRGB(6, 14, 28)
-          st.Transparency = 0.18
-          st.Thickness = 1.4
+          st.Transparency = 0.38
+          st.Thickness = 0.7
           st.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
           st.Parent = obj
         end)
