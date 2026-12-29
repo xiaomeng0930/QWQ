@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.3"
+local SCRIPT_VERSION = "4.3.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4146,6 +4146,7 @@ end
   local miniBaseEnabled = false
   local topbarWidget, topbarBtn = nil, nil
   local topbarGui = nil
+  local lastTopbarFind = 0
   local lastTopbarCheck = 0
   local topbarCovered = false
   local function TopbarMenuOpen()
@@ -4217,6 +4218,32 @@ end
     end)
     return ok and res
   end
+  local function FindTopbarGui()
+    if topbarGui and topbarGui.Parent then return topbarGui end
+    local now = os.clock()
+    if now - lastTopbarFind < 1 then return nil end
+    lastTopbarFind = now
+    local roots = {}
+    local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then roots[#roots + 1] = pg end
+    pcall(function()
+      local cg = game:GetService("CoreGui")
+      if cg then roots[#roots + 1] = cg end
+    end)
+    pcall(function()
+      if type(gethui) == "function" then
+        local gh = gethui()
+        if gh then roots[#roots + 1] = gh end
+      end
+    end)
+    for i = 1, #roots do
+      local ok, t = pcall(function() return roots[i]:FindFirstChild("TopbarStandard") end)
+      if ok and t then topbarGui = t; return t end
+      local ok2, t2 = pcall(function() return roots[i]:FindFirstChild("TopbarStandard", true) end)
+      if ok2 and t2 then topbarGui = t2; return t2 end
+    end
+    return nil
+  end
   local function TopbarCoversMini()
     if not miniBar then return false end
     local mbPos, mbSize = miniBar.AbsolutePosition, miniBar.AbsoluteSize
@@ -4225,6 +4252,17 @@ end
     local cam = Workspace.CurrentCamera
     local vs = cam and cam.ViewportSize or Vector2.new(800, 500)
     local vw, vh = vs.X, vs.Y
+    local top = FindTopbarGui()
+    if top then
+      local okT, tdesc = pcall(function() return top:GetDescendants() end)
+      if okT and type(tdesc) == "table" then
+        for _, v in ipairs(tdesc) do
+          if (v:IsA("GuiButton") or IsVisualBarrier(v)) and ButtonOverlapsMini(v, mbPos, mbR, mbB, vw, vh) then
+            return true
+          end
+        end
+      end
+    end
     local roots = {}
     local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
     if pg then roots[#roots + 1] = pg end
@@ -4234,7 +4272,8 @@ end
     end)
     local visited, count = {}, 0
     local function Scan(node, depth)
-      if not node or count >= 700 or depth > 28 then return false end
+      if not node or count >= 1500 or depth > 28 then return false end
+      if node == top then return false end
       if node == gui or node == miniGui or node == confirmGui then return false end
       if node:IsA("GuiObject") and not node.Visible then return false end
       if node:IsA("LayerCollector") and not node.Enabled then return false end
