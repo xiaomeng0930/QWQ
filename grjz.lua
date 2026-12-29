@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.6"
+local SCRIPT_VERSION = "4.3.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4245,20 +4245,45 @@ end
     return nil
   end
   local function TopbarCoversMini()
-    if not miniBar then return false end
-    local mbPos, mbSize = miniBar.AbsolutePosition, miniBar.AbsoluteSize
-    if mbSize.X < 4 or mbSize.Y < 4 then return false end
-    local mbR, mbB = mbPos.X + mbSize.X, mbPos.Y + mbSize.Y
-    local cam = Workspace.CurrentCamera
-    local vs = cam and cam.ViewportSize or Vector2.new(800, 500)
-    local vw, vh = vs.X, vs.Y
     local top = FindTopbarGui()
     if not top then return false end
     local okT, tdesc = pcall(function() return top:GetDescendants() end)
     if not okT or type(tdesc) ~= "table" then return false end
+    local cnt = 0
     for _, v in ipairs(tdesc) do
-      if v:IsA("GuiButton") or IsVisualBarrier(v) then
-        if ButtonOverlapsMini(v, mbPos, mbR, mbB, vw, vh) then return true end
+      local okb, isBtn = pcall(function() return v:IsA("GuiButton") end)
+      if okb and isBtn then
+        local okv, shown = pcall(function()
+          local up = v
+          while up do
+            if up:IsA("GuiObject") and not up.Visible then return false end
+            if up:IsA("LayerCollector") and not up.Enabled then return false end
+            up = up.Parent
+          end
+          local p, sz = v.AbsolutePosition, v.AbsoluteSize
+          local ax1, ay1, ax2, ay2 = p.X, p.Y, p.X + sz.X, p.Y + sz.Y
+          up = v.Parent
+          while up do
+            if up:IsA("GuiObject") then
+              if up.ClipsDescendants then
+                local pp, ps = up.AbsolutePosition, up.AbsoluteSize
+                if pp.X > ax1 then ax1 = pp.X end
+                if pp.Y > ay1 then ay1 = pp.Y end
+                if pp.X + ps.X < ax2 then ax2 = pp.X + ps.X end
+                if pp.Y + ps.Y < ay2 then ay2 = pp.Y + ps.Y end
+                if ax2 <= ax1 + 0.5 or ay2 <= ay1 + 0.5 then return false end
+              end
+            elseif up:IsA("LayerCollector") then
+              break
+            end
+            up = up.Parent
+          end
+          return (ax2 - ax1) > 4 and (ay2 - ay1) > 4
+        end)
+        if okv and shown then
+          cnt = cnt + 1
+          if cnt >= 3 then return true end
+        end
       end
     end
     return false
