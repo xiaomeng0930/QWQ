@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.2"
+local SCRIPT_VERSION = "4.6.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2354,27 +2354,12 @@ local function PianoAssistUnlock()
   local cam = Workspace.CurrentCamera
   if not cam then return end
   pcall(function()
-    if not pianoLurkerCameraLocked then
-      pianoLurkerSavedCamera = {
-        CameraType = cam.CameraType,
-        CameraSubject = cam.CameraSubject,
-        CFrame = cam.CFrame,
-        FieldOfView = cam.FieldOfView,
-      }
-      pianoLurkerCameraLocked = true
-    end
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
       if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
       if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
-      local root = hum:FindFirstChild("HumanoidRootPart")
-      if root then
-        local offset = Vector3.new(0, 2.2, 7.5)
-        cam.CFrame = CFrame.new(root.Position + offset, root.Position)
-      end
     end
-    cam.FieldOfView = math.max(35, math.min(90, cam.FieldOfView or 70))
   end)
   pcall(function()
     if player.CameraMode ~= Enum.CameraMode.Classic then player.CameraMode = Enum.CameraMode.Classic end
@@ -2382,19 +2367,7 @@ local function PianoAssistUnlock()
   end)
 end
 local function PianoAssistRestoreCamera()
-  if not pianoLurkerCameraLocked then return end
-  local cam = Workspace.CurrentCamera
-  local saved = pianoLurkerSavedCamera
-  if cam and saved then
-    pcall(function()
-      if saved.CameraSubject and saved.CameraSubject.Parent then cam.CameraSubject = saved.CameraSubject end
-      if saved.CameraType then cam.CameraType = saved.CameraType end
-      if saved.FieldOfView then cam.FieldOfView = saved.FieldOfView end
-      if saved.CFrame then cam.CFrame = saved.CFrame end
-    end)
-  end
-  pianoLurkerCameraLocked = false
-  pianoLurkerSavedCamera = nil
+  PianoAssistUnlock()
 end
 local pianoLurkerSaved = {}
 local function PianoLurkerUIParent()
@@ -2501,13 +2474,14 @@ local function PianoAssistStep()
   local gui = pg and pg:FindFirstChild("PianoGui")
   local env = gui and FindPianoEnv() or nil
   local active = env and env.PlayingEnabled == true
+  local wasSeat = pianoSeatActive
   pianoSeatActive = active == true
+  if not active and wasSeat then
+    pcall(PianoAssistRestoreCamera)
+  end
   if not active and pianoLurkerHidden then
     pcall(StopPiano)
     return
-  end
-  if not active then
-    if pianoLurkerCameraLocked then pcall(PianoAssistRestoreCamera) end
   end
   if pianoLurkerHidden then
     for g in pairs(pianoLurkerSaved) do
@@ -2526,7 +2500,6 @@ local function PianoAssistStep()
     end
     pianoAssistActive = false
     if active and pianoUnlockView then pcall(PianoAssistUnlock) end
-    if not active and pianoLurkerCameraLocked then pcall(PianoAssistRestoreCamera) end
     return
   end
   if active and gui and pianoHideKeys then
@@ -6362,7 +6335,7 @@ end
     lurkerDesc.Position = UDim2.new(0, 16, 0, 240)
     lurkerDesc.Size = UDim2.new(1, -32, 0, 100)
     lurkerDesc.BackgroundTransparency = 1
-    lurkerDesc.Text = "露手模式默认关闭。选好歌曲并开始后，只隐藏脚本界面，等待 5 秒再弹奏。\n不改钢琴层级、不改游戏设置、移位锁和键位，也不改动视角；视角仍由「取消锁定视角」单独控制。\n演奏中想停止只能从钢琴座位下来，离开后会自动停止并恢复脚本界面。"
+    lurkerDesc.Text = "露手模式默认关闭。选好歌曲并开始后，只隐藏脚本界面，等待 5 秒再弹奏。\n不改钢琴层级、不改游戏设置、移位锁和键位；演奏时视角由「取消锁定视角」单独控制，离开钢琴后自动回到正常角色视角。\n演奏中想停止只能从钢琴座位下来，离开后会自动停止并恢复脚本界面。"
     lurkerDesc.Font = Enum.Font.Gotham
     lurkerDesc.TextSize = 11
     lurkerDesc.TextColor3 = Color3.fromRGB(154, 166, 190)
