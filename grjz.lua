@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.7"
+local SCRIPT_VERSION = "4.7.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9824,6 +9824,13 @@ MinigameTab:Toggle({
       if #cells == 0 then return nil end
       if #cells == 1 then return cells[1].x, cells[1].y, "only" end
       sortCells(b, cells, me, true)
+      local myStoneCount = 0
+      for i = 1, 225 do
+        if b[i] == me then myStoneCount = myStoneCount + 1 end
+      end
+      if myStoneCount == 0 then
+        return cells[1].x, cells[1].y, "opening"
+      end
       local myWins = findWinCells(b, me, cells)
       if #myWins > 0 then return myWins[1].x, myWins[1].y, "win" end
       local oppWins = findWinCells(b, opp, cells)
@@ -9988,7 +9995,24 @@ MinigameTab:Toggle({
       end
       local target = 0
       if not practice then
-        if reason == "block" or reason == "doubleBlock" then
+        local myStoneCount = 0
+        for i = 1, 225 do
+          if (tonumber(cur.Board[i]) or 0) == side then
+            myStoneCount = myStoneCount + 1
+          end
+        end
+        if myStoneCount == 0 then
+          local openingPace = math.random()
+          if openingPace < 0.3 then
+            target = 0.05 + math.random() * 0.15
+          elseif openingPace < 0.6 then
+            target = 0.45 + math.random() * 0.45
+          elseif openingPace < 0.85 then
+            target = 1.5 + math.random() * 1.1
+          else
+            target = 3.0 + math.random() * 1.5
+          end
+        elseif reason == "block" or reason == "doubleBlock" then
           target = 1.15 + math.random() * 0.85
         elseif reason == "win" then
           target = 1.8 + math.random() * 1.1
