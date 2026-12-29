@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.4"
+local SCRIPT_VERSION = "4.8.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9864,7 +9864,7 @@ MinigameTab:Toggle({
       for i = 1, 225 do
         if b[i] == me then myStoneCount = myStoneCount + 1 end
       end
-      if myStoneCount == 0 then
+      if myStoneCount == 0 and not keepComputeBudget then
         return cells[1].x, cells[1].y, "opening"
       end
       local myWins = findWinCells(b, me, cells)
