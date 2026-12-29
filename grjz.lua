@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.22"
+local SCRIPT_VERSION = "4.2.23"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -782,6 +782,27 @@ pcall(function()
         local p = Folder .. "/live_bg_" .. tag .. "_hd_" .. i .. ".jpg"
         if isfile(p) then delfile(p) end
       end
+    end
+  end
+end)
+pcall(function()
+  if typeof(listfiles) ~= "function" or typeof(delfile) ~= "function" then return end
+  local keep = {}
+  local function KeepName(path)
+    local n = tostring(path):match("([^/\\]+)$")
+    if n then keep[n] = true end
+  end
+  for i = 1, #HD_PATHS do KeepName(HD_PATHS[i]) end
+  KeepName(AssetInit.ICON_PATH)
+  KeepName(AssetInit.BADGE_PATH)
+  local okList, items = pcall(listfiles, Folder)
+  if not okList or type(items) ~= "table" then return end
+  for _, f in ipairs(items) do
+    local full = tostring(f)
+    local base = full:match("([^/\\]+)$") or full
+    if not keep[base] and (base:match("^live_bg_.*%.jpg$") or base:match("^xfqUI.*%.jpg$") or base:match("^verified_badge.*%.png$")) then
+      if not string.find(full, "/") and not string.find(full, "\\") then full = Folder .. "/" .. full end
+      pcall(delfile, full)
     end
   end
 end)
