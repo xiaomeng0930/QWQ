@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.4"
+local SCRIPT_VERSION = "4.7.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9467,7 +9467,7 @@ MinigameTab:Toggle({
       WindUI:Notify({ Title = "管理员桥", Content = "已关闭", Duration = 2 })
     end
   end
-})
+});
 (function()
   local gomokuEnabled = false
   local gomokuConns = {}
