@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.5"
+local SCRIPT_VERSION = "4.3.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -5345,14 +5345,16 @@ end
     if collapseTween then pcall(function() collapseTween:Cancel() end); collapseTween = nil end
     if miniOpenBtn then miniOpenBtn.Text = want and "+" or "-" end
     if want and miniBaseEnabled and miniGui then
+      miniGui.Enabled = true
       lastTopbarCheck = 0
       topbarCovered = TopbarCoversMini()
-      if not topbarCovered then miniGui.Enabled = true end
+      if miniBar then miniBar.Visible = not topbarCovered end
       task.delay(0.12, Guard("TopbarRecheck", function()
         if closedUI or not miniBaseEnabled or not miniGui then return end
         lastTopbarCheck = 0
         topbarCovered = TopbarCoversMini()
-        miniGui.Enabled = not topbarCovered
+        miniGui.Enabled = true
+        if miniBar then miniBar.Visible = not topbarCovered end
       end))
     end
     if not want then
@@ -5981,8 +5983,12 @@ end
           lastTopbarCheck = now
           topbarCovered = TopbarCoversMini()
         end
-        local show = miniBaseEnabled and not topbarCovered
-        if miniGui.Enabled ~= show then miniGui.Enabled = show end
+        local baseOn = miniBaseEnabled == true
+        if miniGui.Enabled ~= baseOn then miniGui.Enabled = baseOn end
+        if miniBar then
+          local show = baseOn and not topbarCovered
+          if miniBar.Visible ~= show then miniBar.Visible = show end
+        end
       end
       if playingRec and (not pianoPlaying or pianoToken ~= playingToken) then
         ClearPlaying()
@@ -5994,9 +6000,10 @@ end
       SetCollapsed(true, true)
       miniBaseEnabled = false
       if miniGui then miniGui.Enabled = false end
+      if miniBar then miniBar.Visible = false end
     end))
     conns[#conns + 1] = RunService.RenderStepped:Connect(function(dt)
-      if not eqFrame or not miniGui or not miniGui.Enabled then return end
+      if not eqFrame or not miniGui or not miniBar or not miniBar.Visible then return end
       local active = playingRec and pianoPlaying and pianoToken == playingToken
       local step = tonumber(dt) or 0.016
       local decay = math.exp(-step * 6.5)
@@ -6195,6 +6202,7 @@ end
       SetCollapsed(true, true)
       miniBaseEnabled = false
       if miniGui then miniGui.Enabled = false end
+      if miniBar then miniBar.Visible = false end
     end))
     FitToScreen()
     task.defer(FitToScreen)
@@ -6211,6 +6219,7 @@ end
     end
     miniBaseEnabled = true
     if miniGui then miniGui.Enabled = true end
+    if miniBar then miniBar.Visible = true end
     if collapsed or not panel.Visible then
       SetCollapsed(false)
     else
