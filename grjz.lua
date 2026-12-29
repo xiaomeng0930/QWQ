@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.6"
+local SCRIPT_VERSION = "4.4.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8876,13 +8876,15 @@ local function CollectLobbyGlass()
   return parts
 end
 local function UpdateLobbyBridge()
-  if not lobbyBridgeESP then return end
-  for _, part in ipairs(CollectLobbyGlass()) do
+  if not lobbyBridgeESP then return 0 end
+  local list = CollectLobbyGlass()
+  for _, part in ipairs(list) do
     colorLobbyGlass(part)
   end
   for part in pairs(lobbyGlassProps) do
     if not part.Parent then lobbyGlassProps[part] = nil end
   end
+  return #list
 end
 if getgenv then
   TrackCleanup(function()
@@ -9093,6 +9095,41 @@ MinigameTab:Toggle({
 })
 end
 MinigameTab:Toggle({
+  Title = "大厅玻璃桥透视",
+  Desc = "红色为陷阱玻璃 绿色为安全玻璃",
+  Default = false,
+  Callback = function(state)
+    lobbyBridgeESP = state
+    if state then
+      if lobbyBridgeConn then lobbyBridgeConn:Disconnect() lobbyBridgeConn = nil end
+      lobbyBridgeLastScan = 0
+      lobbyBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
+        if not lobbyBridgeESP then return end
+        local now = os.clock()
+        if now - lobbyBridgeLastScan < 0.12 then return end
+        lobbyBridgeLastScan = now
+        pcall(UpdateLobbyBridge)
+      end))
+      local okFind, found = pcall(UpdateLobbyBridge)
+      if okFind and found == 0 then
+        WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已开启 当前未找到玻璃桥 靠近后会自动上色", Duration = 4 })
+      else
+        WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已开启", Duration = 3 })
+      end
+    else
+      if lobbyBridgeConn then
+        lobbyBridgeConn:Disconnect()
+        lobbyBridgeConn = nil
+      end
+      for part, _ in pairs(lobbyGlassProps) do
+        pcall(function() restoreLobbyGlass(part) end)
+      end
+      lobbyGlassProps = {}
+      WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已关闭", Duration = 2 })
+    end
+  end
+})
+MinigameTab:Toggle({
   Title = "管理员桥上色",
   Default = false,
   Callback = function(state)
@@ -9122,37 +9159,6 @@ MinigameTab:Toggle({
       end
       originalGlassProps = {}
       WindUI:Notify({ Title = "管理员桥", Content = "已关闭", Duration = 2 })
-    end
-  end
-})
-MinigameTab:Toggle({
-  Title = "大厅玻璃桥透视",
-  Desc = "红色为陷阱玻璃 绿色为安全玻璃",
-  Default = false,
-  Callback = function(state)
-    lobbyBridgeESP = state
-    if state then
-      if lobbyBridgeConn then lobbyBridgeConn:Disconnect() lobbyBridgeConn = nil end
-      lobbyBridgeLastScan = 0
-      lobbyBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
-        if not lobbyBridgeESP then return end
-        local now = os.clock()
-        if now - lobbyBridgeLastScan < 0.12 then return end
-        lobbyBridgeLastScan = now
-        pcall(UpdateLobbyBridge)
-      end))
-      pcall(UpdateLobbyBridge)
-      WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已开启", Duration = 3 })
-    else
-      if lobbyBridgeConn then
-        lobbyBridgeConn:Disconnect()
-        lobbyBridgeConn = nil
-      end
-      for part, _ in pairs(lobbyGlassProps) do
-        pcall(function() restoreLobbyGlass(part) end)
-      end
-      lobbyGlassProps = {}
-      WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已关闭", Duration = 2 })
     end
   end
 })
