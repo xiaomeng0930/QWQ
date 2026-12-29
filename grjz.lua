@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.5.1"
+local SCRIPT_VERSION = "4.5.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8808,8 +8808,13 @@ local armWrestlingOppScore = nil
 local armWrestlingRemaining = nil
 local armWrestlingPlanId = nil
 local armWrestlingPlanMiss = false
+local armWrestlingMissSawHit = false
+local armWrestlingPractice = false
+local armWrestlingState = nil
+local armWrestlingGeneration = 0
 local function StopArmWrestling()
   armWrestlingEnabled = false
+  armWrestlingGeneration += 1
   for _, conn in ipairs(armWrestlingConns) do
     pcall(function() conn:Disconnect() end)
   end
@@ -8823,6 +8828,9 @@ local function StopArmWrestling()
   armWrestlingRemaining = nil
   armWrestlingPlanId = nil
   armWrestlingPlanMiss = false
+  armWrestlingMissSawHit = false
+  armWrestlingPractice = false
+  armWrestlingState = nil
 end
 TrackCleanup(StopArmWrestling)
 local function GetArmWrestlingLead()
@@ -8831,17 +8839,21 @@ local function GetArmWrestlingLead()
   if type(my) ~= "number" or type(opp) ~= "number" then return nil end
   return my - opp
 end
-local function ShouldArmWrestlingMiss()
+local function ShouldArmWrestlingMiss(skill)
   local lead = GetArmWrestlingLead()
-  if lead == nil or lead < 10 then return false end
-  if lead >= 18 then return true end
-  local failChance = 90
-  if lead >= 14 then failChance = 97 end
-  return math.random(1, 100) <= failChance
+  if lead == nil or lead <= 0 then return false end
+  if type(skill) ~= "table" then return false end
+  local width = tonumber(skill.Width) or 50
+  local speed = (tonumber(skill.Speed) or 200) * (tonumber(skill.SpeedScale) or 1)
+  local widthFactor = math.clamp((70 - width) / 40, 0, 1)
+  local speedFactor = math.clamp((speed - 120) / 200, 0, 1)
+  local difficulty = 0.6 * widthFactor + 0.4 * speedFactor
+  local missChance = 0.04 + 0.45 * difficulty
+  return math.random() < missChance
 end
 MinigameTab:Toggle({
   Title = "自动掰手腕",
-  Desc = "自动控分 领先会故意失误演戏 落后自动追分",
+  Desc = "自动跟分 落后必中 领先按红区和指针速度自然失误 人机自动连点",
   Default = false,
   Callback = function(state)
     StopArmWrestling()
@@ -8854,18 +8866,20 @@ MinigameTab:Toggle({
       armWrestlingEnabled = false
       return
     end
+    local sessionGeneration = armWrestlingGeneration
     task.spawn(function()
       local ReplicatedStorage = game:GetService("ReplicatedStorage")
       local ok, timing = pcall(function()
         return require(ReplicatedStorage:WaitForChild("TugOfWarSkillTiming", 10))
       end)
-      if not ok or not timing or not armWrestlingEnabled or not IsRunActive() then
-        armWrestlingEnabled = false
-        if not ok or not timing then
+      if not ok or not timing then
+        if armWrestlingGeneration == sessionGeneration then
+          armWrestlingEnabled = false
           WindUI:Notify({ Title = "自动掰手腕", Content = "缺少 TugOfWarSkillTiming", Duration = 3 })
         end
         return
       end
+      if not armWrestlingEnabled or armWrestlingGeneration ~= sessionGeneration or not IsRunActive() then return end
       local setupOk, setupErr = pcall(function()
         local dataRemotes = ReplicatedStorage:WaitForChild("DataRemotes", 10)
         if not dataRemotes then error("缺少 DataRemotes") end
@@ -8875,7 +8889,7 @@ MinigameTab:Toggle({
         if not roundState then error("缺少 RoundState") end
         local clickRequest = remote:WaitForChild("ClickRequest", 10)
         if not clickRequest then error("缺少 ClickRequest") end
-        if not armWrestlingEnabled or not IsRunActive() then return end
+        if not armWrestlingEnabled or armWrestlingGeneration ~= sessionGeneration or not IsRunActive() then return end
         local function getAngle(skill, time)
           return timing.Position(skill, time)
         end
@@ -8912,9 +8926,25 @@ MinigameTab:Toggle({
           if hit then return hit end
           return scanHit(skill, now, horizon, 0.0004)
         end
+        task.spawn(function()
+          while armWrestlingEnabled and armWrestlingGeneration == sessionGeneration do
+            if armWrestlingPractice and armWrestlingState == "Playing" and IsRunActive() then
+              pcall(function()
+                clickRequest:FireServer()
+              end)
+            end
+            task.wait(0.01)
+          end
+        end)
         table.insert(armWrestlingConns, roundState.OnClientEvent:Connect(function(data)
           if not armWrestlingEnabled or not IsRunActive() then return end
           if type(data) ~= "table" then return end
+          if type(data.state) == "string" then armWrestlingState = data.state end
+          if type(data.practice) == "boolean" then
+            armWrestlingPractice = data.practice
+          elseif data.state == "Countdown" then
+            armWrestlingPractice = false
+          end
           if type(data.side) == "string" then armWrestlingSide = data.side end
           if type(data.countA) == "number" and type(data.countB) == "number" then
             if armWrestlingSide == "A" then
@@ -8936,7 +8966,8 @@ MinigameTab:Toggle({
             end
             if armWrestlingPlanId ~= sid then
               armWrestlingPlanId = sid
-              armWrestlingPlanMiss = ShouldArmWrestlingMiss()
+              armWrestlingPlanMiss = ShouldArmWrestlingMiss(data.skillCheck)
+              armWrestlingMissSawHit = false
               armWrestlingSent = false
             end
             armWrestlingSkill = data.skillCheck
@@ -8945,10 +8976,12 @@ MinigameTab:Toggle({
             armWrestlingSent = false
             armWrestlingPlanId = nil
             armWrestlingPlanMiss = false
+            armWrestlingMissSawHit = false
           end
         end))
         table.insert(armWrestlingConns, RunService.PreRender:Connect(function()
           if not armWrestlingEnabled or not IsRunActive() then return end
+          if armWrestlingPractice then return end
           local skill = armWrestlingSkill
           if not skill then return end
           local now = Workspace:GetServerTimeNow()
@@ -8965,13 +8998,21 @@ MinigameTab:Toggle({
           local doMiss = armWrestlingPlanMiss and armWrestlingPlanId == skill.Id
           if doMiss then
             local lead = GetArmWrestlingLead()
-            if lead ~= nil and lead < 10 then doMiss = false end
+            if lead == nil or lead <= 0 then doMiss = false end
           end
           if doMiss then
-            local missDelay = 0.06 + (skill.Id % 7) * 0.015
-            if now - skill.Start < missDelay then return end
-            if isHit(skill, now) then return end
-            fireAt(now)
+            if isHit(skill, now) then
+              armWrestlingMissSawHit = true
+              return
+            end
+            if armWrestlingMissSawHit then
+              fireAt(now)
+              return
+            end
+            local start = tonumber(skill.Start) or now
+            if now - start > 1.5 then
+              fireAt(now)
+            end
             return
           end
           if isHit(skill, now) then
@@ -8988,7 +9029,7 @@ MinigameTab:Toggle({
         end))
         WindUI:Notify({ Title = "自动掰手腕", Content = "已开启", Duration = 2 })
       end)
-      if not setupOk then
+      if not setupOk and armWrestlingGeneration == sessionGeneration then
         StopArmWrestling()
         WindUI:Notify({ Title = "自动掰手腕", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
       end
