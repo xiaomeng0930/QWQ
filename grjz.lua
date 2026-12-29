@@ -10069,28 +10069,30 @@ MinigameTab:Toggle({
             target = 3.0 + math.random() * 1.5
           end
         elseif reason == "opening" then
-          target = 3.2 + math.random() * 2.2
+          target = 2.8 + math.random() * 1.8
         elseif reason == "block" or reason == "doubleBlock" then
-          target = 2.2 + math.random() * 1.2
+          target = 1.8 + math.random() * 1.0
         elseif reason == "win" then
-          target = 2.4 + math.random() * 1.2
+          target = 0.9 + math.random() * 0.7
+        elseif reason == "double" or reason == "vcf" then
+          target = 1.4 + math.random() * 1.0
         else
           local pace = math.random()
-          if pace < 0.14 then
-            target = 2.2 + math.random() * 0.7
-          elseif pace < 0.86 then
-            target = 2.9 + math.random() * 2.0
+          if pace < 0.2 then
+            target = 2.0 + math.random() * 0.7
+          elseif pace < 0.9 then
+            target = 2.8 + math.random() * 1.6
           else
-            target = 5.2 + math.random() * 1.8
+            target = 4.8 + math.random() * 1.4
           end
           if moveCount >= 6 and moveCount <= 32 then
-            target = target + 0.3 + math.random() * 0.6
+            target = target + 0.2 + math.random() * 0.5
           elseif moveCount >= 33 then
-            target = target + 0.2 + math.random() * 0.4
+            target = target + 0.1 + math.random() * 0.3
           end
         end
         if hard then
-          local hardTarget = 4.0 + math.random() * 2.0
+          local hardTarget = 4.0 + math.random() * 1.8
           if target < hardTarget then target = hardTarget end
         end
         local remain = 45
