@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.5.0"
+local SCRIPT_VERSION = "4.5.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8796,110 +8796,6 @@ if getgenv then
     originalGlassProps = {}
   end)
 end
-local lobbyBridgeESP = false
-local lobbyBridgeConn = nil
-local lobbyBridgeLastScan = 0
-local lobbyGlassProps = {}
-local function restoreLobbyGlass(part, keepState)
-  if not part or not part:IsA("BasePart") then return end
-  local props = lobbyGlassProps[part]
-  if not props then return end
-  pcall(function()
-    part.Color = props.Color
-    part.Material = props.Material
-    if part.Transparency < 0.9 and (keepState or part.CanCollide) then
-      part.Transparency = props.Transparency
-    end
-  end)
-  lobbyGlassProps[part] = nil
-end
-local function colorLobbyGlass(part)
-  if not part or not part:IsA("BasePart") or not part.Parent then return end
-  local props = lobbyGlassProps[part]
-  if not props then
-    props = {
-      Color = part.Color,
-      Material = part.Material,
-      Transparency = part.Transparency
-    }
-    lobbyGlassProps[part] = props
-  end
-  local safe = part:GetAttribute("Safe")
-  local broken = part:GetAttribute("Broken") == true or part.Transparency >= 0.9 or not part.CanCollide
-  if safe == true then
-    part.Color = Color3.fromRGB(40, 255, 100)
-    part.Material = Enum.Material.Neon
-    part.Transparency = broken and 0.78 or 0.2
-  elseif safe == false and not broken then
-    part.Color = Color3.fromRGB(255, 55, 55)
-    part.Material = Enum.Material.Neon
-    part.Transparency = 0.2
-  else
-    restoreLobbyGlass(part, true)
-  end
-end
-local function CollectLobbyGlass()
-  local parts = {}
-  local seen = {}
-  local function addPart(part)
-    if part and part:IsA("BasePart") and not seen[part] then
-      seen[part] = true
-      parts[#parts + 1] = part
-    end
-  end
-  local roots = {}
-  local obbyArea = Workspace:FindFirstChild("ObbyArea")
-  local newRoot = obbyArea and obbyArea:FindFirstChild("GlassBridgeChallenge")
-  if not newRoot then newRoot = Workspace:FindFirstChild("GlassBridgeChallenge", true) end
-  if newRoot then roots[#roots + 1] = newRoot end
-  local oldRoot = Workspace:FindFirstChild("GlassBridge")
-  if oldRoot then roots[#roots + 1] = oldRoot end
-  for _, root in ipairs(roots) do
-    local rows = root:FindFirstChild("Rows", true)
-    if rows then
-      for _, row in ipairs(rows:GetChildren()) do
-        if row:IsA("Model") then
-          addPart(row:FindFirstChild("LeftGlass"))
-          addPart(row:FindFirstChild("RightGlass"))
-        end
-      end
-    end
-  end
-  if #parts == 0 then
-    for _, root in ipairs(roots) do
-      for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("BasePart") and (d.Name == "LeftGlass" or d.Name == "RightGlass") then
-          addPart(d)
-        end
-      end
-    end
-  end
-  if #parts == 0 and oldRoot then
-    for _, d in ipairs(oldRoot:GetChildren()) do
-      if d:IsA("BasePart") and d.Name == "Part" then addPart(d) end
-    end
-  end
-  return parts
-end
-local function UpdateLobbyBridge()
-  if not lobbyBridgeESP then return 0 end
-  local list = CollectLobbyGlass()
-  for _, part in ipairs(list) do
-    colorLobbyGlass(part)
-  end
-  for part in pairs(lobbyGlassProps) do
-    if not part.Parent then lobbyGlassProps[part] = nil end
-  end
-  return #list
-end
-if getgenv then
-  TrackCleanup(function()
-    for part, _ in pairs(lobbyGlassProps) do
-      pcall(function() restoreLobbyGlass(part) end)
-    end
-    lobbyGlassProps = {}
-  end)
-end
 do
 local armWrestlingEnabled = false
 local armWrestlingConns = {}
@@ -9100,41 +8996,6 @@ MinigameTab:Toggle({
   end
 })
 end
-MinigameTab:Toggle({
-  Title = "大厅玻璃桥透视",
-  Desc = "绿色安全玻璃 红色陷阱玻璃 按 Safe 属性判断",
-  Default = false,
-  Callback = function(state)
-    lobbyBridgeESP = state
-    if state then
-      if lobbyBridgeConn then lobbyBridgeConn:Disconnect() lobbyBridgeConn = nil end
-      lobbyBridgeLastScan = 0
-      lobbyBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
-        if not lobbyBridgeESP then return end
-        local now = os.clock()
-        if now - lobbyBridgeLastScan < 0.12 then return end
-        lobbyBridgeLastScan = now
-        pcall(UpdateLobbyBridge)
-      end))
-      local okFind, found = pcall(UpdateLobbyBridge)
-      if okFind and found == 0 then
-        WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已开启 当前未找到玻璃桥 靠近后会自动上色", Duration = 4 })
-      else
-        WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已开启", Duration = 3 })
-      end
-    else
-      if lobbyBridgeConn then
-        lobbyBridgeConn:Disconnect()
-        lobbyBridgeConn = nil
-      end
-      for part, _ in pairs(lobbyGlassProps) do
-        pcall(function() restoreLobbyGlass(part) end)
-      end
-      lobbyGlassProps = {}
-      WindUI:Notify({ Title = "大厅玻璃桥透视", Content = "已关闭", Duration = 2 })
-    end
-  end
-})
 MinigameTab:Toggle({
   Title = "管理员桥上色",
   Default = false,
