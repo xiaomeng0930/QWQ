@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.8"
+local SCRIPT_VERSION = "4.4.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8829,8 +8829,15 @@ local function colorLobbyGlass(part)
     restoreLobbyGlass(part, true)
     return
   end
-  local isFake = part:FindFirstChildOfClass("TouchTransmitter") ~= nil
-  part.Color = isFake and Color3.fromRGB(255, 55, 55) or Color3.fromRGB(40, 255, 100)
+  local safe = part:GetAttribute("Safe")
+  if safe == true then
+    part.Color = Color3.fromRGB(40, 255, 100)
+  elseif safe == false then
+    part.Color = Color3.fromRGB(255, 55, 55)
+  else
+    restoreLobbyGlass(part, true)
+    return
+  end
   part.Material = Enum.Material.Neon
   part.Transparency = 0.2
 end
@@ -9098,7 +9105,7 @@ MinigameTab:Toggle({
 end
 MinigameTab:Toggle({
   Title = "大厅玻璃桥透视",
-  Desc = "红色为陷阱玻璃 绿色为安全玻璃",
+  Desc = "绿色安全玻璃 红色陷阱玻璃 按 Safe 属性判断",
   Default = false,
   Callback = function(state)
     lobbyBridgeESP = state
