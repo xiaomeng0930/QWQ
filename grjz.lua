@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.1"
+local SCRIPT_VERSION = "4.4.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1693,7 +1693,6 @@ local lblStatus = MainTab:Paragraph({ Title = "状态" })
 local lblPing = MainTab:Paragraph({ Title = "Ping" })
 local lblRegion = MainTab:Paragraph({ Title = "加速地区" })
 local lblJobId = MainTab:Paragraph({ Title = "服务器 ID" })
-MainTab:Paragraph({ Title = "提示", Desc = "双击服务器 ID 即可复制" })
 local joinServerText = ""
 local joinServerRunning = false
 local joinServerInput = MainTab:Input({
@@ -1802,7 +1801,7 @@ task.spawn(function()
       end
       if points then lblPoints:SetDesc(tostring(points)) end
       if robux then lblRobux:SetDesc(tostring(robux)) end
-      lblJobId:SetDesc(game.JobId)
+      lblJobId:SetDesc(tostring(game.JobId) .. "（双击复制）")
       local playerGui = player:FindFirstChild("PlayerGui")
       if playerGui then
         local hud = playerGui:FindFirstChild("HUD")
