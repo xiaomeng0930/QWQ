@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.9"
+local SCRIPT_VERSION = "4.8.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1692,7 +1692,20 @@ local lblDaily = MainTab:Paragraph({ Title = "今日已取出" })
 local lblStatus = MainTab:Paragraph({ Title = "状态" })
 local lblPing = MainTab:Paragraph({ Title = "Ping" })
 local lblRegion = MainTab:Paragraph({ Title = "加速地区" })
+local lblServerPlayers = MainTab:Paragraph({ Title = "当前服务器人数" })
 local lblJobId = MainTab:Paragraph({ Title = "服务器 ID" })
+do
+  local function RefreshServerPlayers()
+    pcall(function()
+      lblServerPlayers:SetDesc(tostring(#Players:GetPlayers()) .. " 人")
+    end)
+  end
+  TrackConn(Players.PlayerAdded:Connect(RefreshServerPlayers))
+  TrackConn(Players.PlayerRemoving:Connect(function()
+    task.defer(RefreshServerPlayers)
+  end))
+  RefreshServerPlayers()
+end
 local joinServerText = ""
 local joinServerRunning = false
 local joinServerInput = MainTab:Input({
@@ -1859,6 +1872,7 @@ task.spawn(function()
       end
       if points then lblPoints:SetDesc(tostring(points)) end
       if robux then lblRobux:SetDesc(tostring(robux)) end
+      lblServerPlayers:SetDesc(tostring(#Players:GetPlayers()) .. " 人")
       lblJobId:SetDesc(tostring(game.JobId) .. "（双击复制）")
       local playerGui = player:FindFirstChild("PlayerGui")
       if playerGui then
