@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.7"
+local SCRIPT_VERSION = "4.6.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2371,7 +2371,9 @@ local function PianoAssistApply(gui, exitBtn)
     end
   end
 end
-local function PianoAssistUnlock()
+local pianoSeatCameraLocked = false
+local pianoSeatCameraSaved = nil
+local function PianoAssistApplyFreeCamera()
   local cam = Workspace.CurrentCamera
   if not cam then return end
   pcall(function()
@@ -2387,8 +2389,41 @@ local function PianoAssistUnlock()
     if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then UserInputService.MouseBehavior = Enum.MouseBehavior.Default end
   end)
 end
+local function PianoAssistUnlock()
+  local cam = Workspace.CurrentCamera
+  if not cam then return end
+  if not pianoSeatCameraLocked then
+    pcall(function()
+      pianoSeatCameraSaved = {
+        CameraType = cam.CameraType,
+        CameraSubject = cam.CameraSubject,
+        CFrame = cam.CFrame,
+        FieldOfView = cam.FieldOfView,
+      }
+      pianoSeatCameraLocked = true
+    end)
+  end
+  PianoAssistApplyFreeCamera()
+end
+local function PianoAssistRelockCamera()
+  if not pianoSeatCameraLocked then return end
+  local cam = Workspace.CurrentCamera
+  local saved = pianoSeatCameraSaved
+  pianoSeatCameraLocked = false
+  pianoSeatCameraSaved = nil
+  if cam and saved then
+    pcall(function()
+      if saved.CameraSubject and saved.CameraSubject.Parent then cam.CameraSubject = saved.CameraSubject end
+      if saved.CameraType then cam.CameraType = saved.CameraType end
+      if saved.FieldOfView then cam.FieldOfView = saved.FieldOfView end
+      if saved.CFrame then cam.CFrame = saved.CFrame end
+    end)
+  end
+end
 local function PianoAssistRestoreCamera()
-  PianoAssistUnlock()
+  pianoSeatCameraLocked = false
+  pianoSeatCameraSaved = nil
+  PianoAssistApplyFreeCamera()
 end
 local pianoLurkerSaved = {}
 local function PianoLurkerUIParent()
@@ -2505,6 +2540,9 @@ local function PianoAssistStep()
   if not active and wasSeat then
     pcall(PianoAssistRestoreCamera)
   end
+  if pianoSeatActive and not pianoUnlockView and pianoSeatCameraLocked then
+    pcall(PianoAssistRelockCamera)
+  end
   if not active and pianoLurkerHidden then
     pcall(StopPiano)
     return
@@ -2551,14 +2589,24 @@ end
 local pianoAssistRenderBound = false
 pcall(function()
   TrackConn(RunService.RenderStepped:Connect(function()
-    if pianoSeatActive and pianoUnlockView then PianoAssistUnlock() end
+    if not pianoSeatActive then return end
+    if pianoUnlockView then
+      PianoAssistUnlock()
+    elseif pianoSeatCameraLocked then
+      PianoAssistRelockCamera()
+    end
   end))
   pianoAssistRenderBound = true
 end)
 if not pianoAssistRenderBound then
   pcall(function()
     TrackConn(RunService.Heartbeat:Connect(function()
-      if pianoSeatActive and pianoUnlockView then PianoAssistUnlock() end
+      if not pianoSeatActive then return end
+      if pianoUnlockView then
+        PianoAssistUnlock()
+      elseif pianoSeatCameraLocked then
+        PianoAssistRelockCamera()
+      end
     end))
   end)
 end
