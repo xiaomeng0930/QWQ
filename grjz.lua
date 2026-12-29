@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.8"
+local SCRIPT_VERSION = "4.6.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9206,9 +9206,15 @@ local function GetArmWrestlingLead()
   if type(my) ~= "number" or type(opp) ~= "number" then return nil end
   return my - opp
 end
-local function ShouldArmWrestlingMiss(skill)
+local function CanArmWrestlingMiss()
   local lead = GetArmWrestlingLead()
-  if lead == nil or lead <= 0 then return false end
+  if lead == nil or lead < 3 then return false end
+  local remaining = armWrestlingRemaining
+  if type(remaining) ~= "number" or remaining <= 10 then return false end
+  return true
+end
+local function ShouldArmWrestlingMiss(skill)
+  if not CanArmWrestlingMiss() then return false end
   if type(skill) ~= "table" then return false end
   local width = tonumber(skill.Width) or 50
   local speed = (tonumber(skill.Speed) or 200) * (tonumber(skill.SpeedScale) or 1)
@@ -9220,7 +9226,7 @@ local function ShouldArmWrestlingMiss(skill)
 end
 MinigameTab:Toggle({
   Title = "自动掰手腕",
-  Desc = "自动跟分 落后必中 领先按红区和指针速度自然失误 人机自动连点",
+  Desc = "自动跟分 领先自然失误",
   Default = false,
   Callback = function(state)
     StopArmWrestling()
@@ -9363,10 +9369,7 @@ MinigameTab:Toggle({
             clickRequest:FireServer(skill.Id, t, getAngle(skill, t))
           end
           local doMiss = armWrestlingPlanMiss and armWrestlingPlanId == skill.Id
-          if doMiss then
-            local lead = GetArmWrestlingLead()
-            if lead == nil or lead <= 0 then doMiss = false end
-          end
+          if doMiss and not CanArmWrestlingMiss() then doMiss = false end
           if doMiss then
             if isHit(skill, now) then
               armWrestlingMissSawHit = true
