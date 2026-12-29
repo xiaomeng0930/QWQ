@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.5"
+local SCRIPT_VERSION = "4.7.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10043,7 +10043,7 @@ MinigameTab:Toggle({
 
   MinigameTab:Toggle({
     Title = "自动五子棋",
-    Desc = "内置算法 自动落子",
+    Desc = "内置算法 双威胁 回防 多步搜索 冲四",
     Default = false,
     Callback = function(enabled)
       StopGomoku()
