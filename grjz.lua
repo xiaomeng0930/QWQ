@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.4"
+local SCRIPT_VERSION = "4.6.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8871,6 +8871,38 @@ PointsTab:Toggle({
     end)
   end
 })
+local function FindSecretAreaPart()
+  local function resolve()
+    local secretArea = nil
+    local showArea = Workspace:FindFirstChild("ShowArea")
+    local nukePlatform = showArea and showArea:FindFirstChild("NukePlatform")
+    if not nukePlatform and showArea then nukePlatform = showArea:FindFirstChild("NukePlatform", true) end
+    if nukePlatform then secretArea = nukePlatform:FindFirstChild("SecretArea", true) end
+    if not secretArea then secretArea = Workspace:FindFirstChild("SecretArea", true) end
+    if not secretArea then
+      local ok, desc = pcall(function() return Workspace:GetDescendants() end)
+      if ok and desc then
+        for _, d in ipairs(desc) do
+          if d.Name == "SecretArea" then secretArea = d break end
+        end
+      end
+    end
+    if not secretArea then return nil end
+    if secretArea:IsA("BasePart") then return secretArea end
+    local touchInterest = secretArea:FindFirstChild("TouchInterest", true)
+    if touchInterest and touchInterest.Parent and touchInterest.Parent:IsA("BasePart") then return touchInterest.Parent end
+    return secretArea:FindFirstChildWhichIsA("BasePart", true)
+  end
+  local target = resolve()
+  if target then return target end
+  for _ = 1, 24 do
+    if not IsRunActive() then return nil end
+    task.wait(0.25)
+    target = resolve()
+    if target then return target end
+  end
+  return nil
+end
 PointsTab:Button({
   Title = "解锁秘密基地成就",
   Callback = function()
@@ -8879,26 +8911,26 @@ PointsTab:Button({
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local showArea = Workspace:FindFirstChild("ShowArea")
-    local nukePlatform = showArea and showArea:FindFirstChild("NukePlatform")
-    local secretArea = nukePlatform and nukePlatform:FindFirstChild("SecretArea")
-    if not secretArea then return WindUI:Notify({ Title = "提示", Content = "未找到秘密基地区域", Duration = 3 }) end
-    local targetPart = nil
-    if secretArea:IsA("BasePart") then targetPart = secretArea
-    else
-      local touchInterest = secretArea:FindFirstChild("TouchInterest", true)
-      if touchInterest and touchInterest.Parent and touchInterest.Parent:IsA("BasePart") then targetPart = touchInterest.Parent
-      else targetPart = secretArea:FindFirstChildWhichIsA("BasePart", true) end
-    end
-    if not targetPart then return WindUI:Notify({ Title = "提示", Content = "未找到可触碰部件", Duration = 3 }) end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Sit then pcall(function() hum.Sit = false end) end
+    pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+    hrp.CFrame = CFrame.new(Vector3.new(-244, 487, -491))
+    WindUI:Notify({ Title = "秘密基地", Content = "已传送到核弹基地，正在加载秘密基地", Duration = 3 })
+    task.wait(1)
+    if not IsRunActive() then return end
+    char = player.Character
+    hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local targetPart = FindSecretAreaPart()
+    if not targetPart then return WindUI:Notify({ Title = "提示", Content = "未找到秘密基地区域（已到核弹基地但仍未加载）", Duration = 3 }) end
     hrp.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 3, 0))
-    task.wait(0.5)
+    task.wait(0.6)
     if not IsRunActive() then return end
     for _ = 1, 5 do
       if not IsRunActive() then return end
-      firetouchinterest(hrp, targetPart, 0)
+      pcall(function() firetouchinterest(hrp, targetPart, 0) end)
       task.wait(0.1)
-      firetouchinterest(hrp, targetPart, 1)
+      pcall(function() firetouchinterest(hrp, targetPart, 1) end)
       task.wait(0.2)
     end
     if IsRunActive() then
