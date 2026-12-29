@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.4"
+local SCRIPT_VERSION = "4.4.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8754,39 +8754,91 @@ end
 local MinigameTab = Window:Tab({ Title = "小游戏", Icon = "gamepad-2" })
 local adminBridgeESP = false
 local adminBridgeConn = nil
+local adminBridgeLastScan = 0
 local originalGlassProps = {}
-local function restoreGlassProps(part)
-  if not part or not part:IsA("BasePart") or not part.Parent then return end
+local function restoreGlassProps(part, keepState)
+  if not part or not part:IsA("BasePart") then return end
   local props = originalGlassProps[part]
-  if props then
+  if not props then return end
+  pcall(function()
     part.Color = props.Color
     part.Material = props.Material
-    part.Transparency = props.Transparency
-  else
-    part.Transparency = 1
-  end
+    if part.Transparency < 0.9 and (keepState or part.CanCollide) then
+      part.Transparency = props.Transparency
+    end
+  end)
+  originalGlassProps[part] = nil
 end
 local function colorAdminGlass(part)
-  if not part or not part:IsA("BasePart") then return end
-  if not originalGlassProps[part] then
-    originalGlassProps[part] = {
+  if not part or not part:IsA("BasePart") or not part.Parent then return end
+  local props = originalGlassProps[part]
+  if not props then
+    if part.Transparency >= 0.9 or not part.CanCollide then return end
+    props = {
       Color = part.Color,
       Material = part.Material,
       Transparency = part.Transparency
     }
+    originalGlassProps[part] = props
   end
-  if part.Transparency >= 0.9 or not part.CanCollide or not part.Parent then
-    restoreGlassProps(part)
+  if part.Transparency >= 0.9 or not part.CanCollide then
+    restoreGlassProps(part, true)
     return
   end
   local isFake = part:FindFirstChildOfClass("TouchTransmitter") ~= nil
-  if isFake then
-    part.Color = Color3.fromRGB(255, 0, 0)
-  else
-    part.Color = Color3.fromRGB(0, 255, 0)
-  end
+  part.Color = isFake and Color3.fromRGB(255, 55, 55) or Color3.fromRGB(40, 255, 100)
   part.Material = Enum.Material.Neon
   part.Transparency = 0.2
+end
+local function CollectAdminGlass()
+  local parts = {}
+  local seen = {}
+  local function addPart(part)
+    if part and part:IsA("BasePart") and not seen[part] then
+      seen[part] = true
+      parts[#parts + 1] = part
+    end
+  end
+  local roots = {}
+  local newRoot = Workspace:FindFirstChild("GlassBridgeChallenge")
+  if newRoot then roots[#roots + 1] = newRoot end
+  local oldRoot = Workspace:FindFirstChild("GlassBridge")
+  if oldRoot then roots[#roots + 1] = oldRoot end
+  for _, root in ipairs(roots) do
+    local rows = root:FindFirstChild("Rows", true)
+    if rows then
+      for _, row in ipairs(rows:GetChildren()) do
+        if row:IsA("Model") then
+          addPart(row:FindFirstChild("LeftGlass"))
+          addPart(row:FindFirstChild("RightGlass"))
+        end
+      end
+    end
+  end
+  if #parts == 0 then
+    for _, root in ipairs(roots) do
+      for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") and (d.Name == "LeftGlass" or d.Name == "RightGlass") then
+          addPart(d)
+        end
+      end
+    end
+  end
+  if #parts == 0 and oldRoot then
+    for _, d in ipairs(oldRoot:GetChildren()) do
+      if d:IsA("BasePart") and d.Name == "Part" then addPart(d) end
+    end
+  end
+  return parts
+end
+local function UpdateAdminBridge()
+  if not adminBridgeESP then return end
+  for _, part in ipairs(CollectAdminGlass()) do
+    colorAdminGlass(part)
+  end
+  for part in pairs(originalGlassProps) do
+    if not part.Parent then originalGlassProps[part] = nil end
+  end
 end
 if getgenv then
   TrackCleanup(function()
@@ -8997,35 +9049,33 @@ MinigameTab:Toggle({
 })
 end
 MinigameTab:Toggle({
-  Title = "管理员桥上色",
+  Title = "玻璃桥透视",
+  Desc = "红色为陷阱玻璃 绿色为安全玻璃",
   Default = false,
   Callback = function(state)
     adminBridgeESP = state
     if state then
-      if adminBridgeConn then adminBridgeConn:Disconnect() end
+      if adminBridgeConn then adminBridgeConn:Disconnect() adminBridgeConn = nil end
+      adminBridgeLastScan = 0
       adminBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
         if not adminBridgeESP then return end
-        pcall(function()
-          local bridge = Workspace:FindFirstChild("GlassBridge")
-          if not bridge then return end
-          for _, v in ipairs(bridge:GetDescendants()) do
-            if v:IsA("BasePart") and v.Name == "Part" then
-              colorAdminGlass(v)
-            end
-          end
-        end)
+        local now = os.clock()
+        if now - adminBridgeLastScan < 0.12 then return end
+        adminBridgeLastScan = now
+        pcall(UpdateAdminBridge)
       end))
-      WindUI:Notify({ Title = "管理员桥", Content = "已开启", Duration = 3 })
+      pcall(UpdateAdminBridge)
+      WindUI:Notify({ Title = "玻璃桥透视", Content = "已开启", Duration = 3 })
     else
       if adminBridgeConn then
         adminBridgeConn:Disconnect()
         adminBridgeConn = nil
       end
       for part, _ in pairs(originalGlassProps) do
-        restoreGlassProps(part)
+        pcall(function() restoreGlassProps(part) end)
       end
       originalGlassProps = {}
-      WindUI:Notify({ Title = "管理员桥", Content = "已关闭", Duration = 2 })
+      WindUI:Notify({ Title = "玻璃桥透视", Content = "已关闭", Duration = 2 })
     end
   end
 })
