@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.1"
+local SCRIPT_VERSION = "4.7.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9173,8 +9173,8 @@ local armWrestlingSide = nil
 local armWrestlingMyScore = nil
 local armWrestlingOppScore = nil
 local armWrestlingRemaining = nil
-local armWrestlingConsecutiveMisses = 0
-local armWrestlingCountedMissId = nil
+local armWrestlingConsecutiveHits = 0
+local armWrestlingCountedHitId = nil
 local armWrestlingPlanId = nil
 local armWrestlingPlanMiss = false
 local armWrestlingMissSawHit = false
@@ -9195,8 +9195,8 @@ local function StopArmWrestling()
   armWrestlingMyScore = nil
   armWrestlingOppScore = nil
   armWrestlingRemaining = nil
-  armWrestlingConsecutiveMisses = 0
-  armWrestlingCountedMissId = nil
+  armWrestlingConsecutiveHits = 0
+  armWrestlingCountedHitId = nil
   armWrestlingPlanId = nil
   armWrestlingPlanMiss = false
   armWrestlingMissSawHit = false
@@ -9215,12 +9215,12 @@ local function CanArmWrestlingMiss()
   if lead == nil or lead < 3 then return false end
   local remaining = armWrestlingRemaining
   if type(remaining) == "number" and remaining <= 10 then return false end
-  if armWrestlingConsecutiveMisses >= 2 then return false end
   return true
 end
 local function ShouldArmWrestlingMiss(skill)
   if not CanArmWrestlingMiss() then return false end
   if type(skill) ~= "table" then return false end
+  if armWrestlingConsecutiveHits >= 2 then return true end
   local width = tonumber(skill.Width) or 50
   local speed = (tonumber(skill.Speed) or 200) * (tonumber(skill.SpeedScale) or 1)
   local widthFactor = math.clamp((70 - width) / 40, 0, 1)
@@ -9320,8 +9320,8 @@ MinigameTab:Toggle({
           if type(data.state) == "string" then
             armWrestlingState = data.state
             if data.state == "Countdown" then
-              armWrestlingConsecutiveMisses = 0
-              armWrestlingCountedMissId = nil
+              armWrestlingConsecutiveHits = 0
+              armWrestlingCountedHitId = nil
             end
           end
           if type(data.practice) == "boolean" then
@@ -9378,12 +9378,10 @@ MinigameTab:Toggle({
             armWrestlingSent = true
             armWrestlingLastFire = now
             if missed then
-              if armWrestlingCountedMissId ~= skill.Id then
-                armWrestlingCountedMissId = skill.Id
-                armWrestlingConsecutiveMisses = armWrestlingConsecutiveMisses + 1
-              end
-            else
-              armWrestlingConsecutiveMisses = 0
+              armWrestlingConsecutiveHits = 0
+            elseif armWrestlingCountedHitId ~= skill.Id then
+              armWrestlingCountedHitId = skill.Id
+              armWrestlingConsecutiveHits = armWrestlingConsecutiveHits + 1
             end
             clickRequest:FireServer(skill.Id, t, getAngle(skill, t))
           end
