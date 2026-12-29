@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.9"
+local SCRIPT_VERSION = "4.7.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9209,8 +9209,6 @@ end
 local function CanArmWrestlingMiss()
   local lead = GetArmWrestlingLead()
   if lead == nil or lead < 3 then return false end
-  local remaining = armWrestlingRemaining
-  if type(remaining) ~= "number" or remaining <= 10 then return false end
   return true
 end
 local function ShouldArmWrestlingMiss(skill)
