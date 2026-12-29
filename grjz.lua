@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.1"
+local SCRIPT_VERSION = "4.3.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -3275,6 +3275,40 @@ if excludeState.easy and HitAny(tl, MIDI_EASY_WORDS) then return true end
 if excludeState.transpose and HitAny(tl, MIDI_TRANSPOSE_WORDS) then return true end
 return false
 end
+local function FlagCCTitle(title, tone)
+local f = {}
+local t = title or ""
+local tl = Lower(t)
+local tn = Lower(tone or "")
+if t:find("C调", 1, true) or t:find("c调", 1, true) or tn:find("c调", 1, true) then f.ckey = true end
+local easyEn = { "easy", "beginner", "simplified", "simple", "tutorial", "short", "snippet", "preview" }
+if HitAny(t, CC_EASY_WORDS) or HitAny(tl, easyEn) then f.easy = true end
+if HitAny(t, CC_TRANSPOSE_WORDS) then f.transpose = true end
+if HitAny(t, CC_ADAPT_WORDS) then f.adapt = true end
+return f
+end
+local function FlagMidiTitle(title)
+local f = {}
+local tl = Lower(title or "")
+if HitAny(tl, MIDI_BAD_WORDS) then f.always = true end
+if HitAny(tl, MIDI_EASY_WORDS) then f.easy = true end
+if HitAny(tl, MIDI_TRANSPOSE_WORDS) then f.transpose = true end
+return f
+end
+local function HasAnyFlag(f)
+for _, v in pairs(f or {}) do if v then return true end end
+return false
+end
+local function PassesFilter(rec)
+local f = rec and rec.flags
+if not f then return true end
+if f.always then return false end
+if f.ckey and excludeState.ckey then return false end
+if f.easy and excludeState.easy then return false end
+if f.transpose and excludeState.transpose then return false end
+if f.adapt and excludeState.adapt then return false end
+return true
+end
 local function CCScore(t)
 local s = 0
 if t:find("高度还原", 1, true) then s = s + 100 end
@@ -3302,9 +3336,8 @@ local tone = block:match('调性：%s*<a[^>]->([^<]+)</a>')
 if tone then tone = HtmlDecode(tone):gsub("%s+", " ") end
 title = HtmlDecode(title)
 title = title:gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
-if not IsBadCCTitle(title, tone) then
-out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, uploader = up, tone = tone }
-end
+local flags = FlagCCTitle(title, tone)
+out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, uploader = up, tone = tone, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 if #out == 0 then
@@ -3313,17 +3346,17 @@ if not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
 title = HtmlDecode(title):gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
-if not IsBadCCTitle(title, nil) then
-out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount }
-end
+local flags = FlagCCTitle(title, nil)
+out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 4 do table.remove(out) end
+while #out > 8 do table.remove(out) end
 return out, nil, rawCount
 end
 local function SearchBM(q)
@@ -3341,15 +3374,17 @@ rawCount = rawCount + 1
 local name = tostring(x.name or ""):gsub("%.mid$", ""):gsub("%-+", " "):gsub("%s+", " ")
 local u = tostring(x.downloadUrl)
 if u:sub(1, 4) ~= "http" then u = "https://bitmidi.com" .. u end
-if name ~= "" and IsRelevant(q, name) and not IsBadMidiTitle(name) then
+if name ~= "" and IsRelevant(q, name) then
 local score = 0
 if Lower(name):find("piano", 1, true) then score = score + 20 end
-out[#out + 1] = { code = "BM-" .. tostring(x.id or i), src = "BitMidi", kind = "bm", id = tostring(x.id or i), title = name, url = u, score = score, ord = i }
-if #out >= 4 then break end
+local flags = FlagMidiTitle(name)
+out[#out + 1] = { code = "BM-" .. tostring(x.id or i), src = "BitMidi", kind = "bm", id = tostring(x.id or i), title = name, url = u, score = score, ord = i, flags = flags, clean = not HasAnyFlag(flags) }
+if #out >= 8 then break end
 end
 end
 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
@@ -3364,15 +3399,17 @@ if not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
 title = HtmlDecode(title):gsub("%s+", " ")
-if #title > 0 and IsRelevant(q, title) and not IsBadMidiTitle(title) then
+if #title > 0 and IsRelevant(q, title) then
 local score = 0
 if Lower(title):find("piano", 1, true) then score = score + 20 end
-out[#out + 1] = { code = "MW-" .. id, src = "MidiWorld", kind = "mw", id = id, title = title, url = "https://www.midiworld.com/download/" .. id, score = score, ord = rawCount }
-if #out >= 4 then break end
+local flags = FlagMidiTitle(title)
+out[#out + 1] = { code = "MW-" .. id, src = "MidiWorld", kind = "mw", id = id, title = title, url = "https://www.midiworld.com/download/" .. id, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
+if #out >= 8 then break end
 end
 end
 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
@@ -3395,20 +3432,22 @@ title = HtmlDecode(title):gsub("%s+", " ")
 comp = comp and HtmlDecode(comp):gsub("%s+", " ") or ""
 local name = title
 if comp ~= "" and not Lower(title):find(Lower(comp), 1, true) then name = comp .. " - " .. title end
-if (IsRelevant(q, name) or IsRelevant(aq, name)) and not IsBadMidiTitle(name) then
+if (IsRelevant(q, name) or IsRelevant(aq, name)) then
+local flags = FlagMidiTitle(name)
 local score = 0
 if Lower(name):find(Lower(aq), 1, true) then score = score + 30 end
 if title:lower():find("sonata", 1, true) or title:lower():find("nocturne", 1, true) or title:lower():find("waltz", 1, true) or title:lower():find("etude", 1, true) or title:lower():find("prelude", 1, true) then score = score + 10 end
-out[#out + 1] = { code = "MP-" .. id, src = "Mutopia", kind = "mp", id = id, title = name, url = mid, score = score, ord = rawCount }
+out[#out + 1] = { code = "MP-" .. id, src = "Mutopia", kind = "mp", id = id, title = name, url = mid, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 end
 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 4 do table.remove(out) end
+while #out > 8 do table.remove(out) end
 return out, nil, rawCount
 end
 local MF_PAGES = {
@@ -3435,12 +3474,13 @@ title = HtmlDecode(title):gsub("%s+", " ")
 local name = title
 if comp ~= "" and not Lower(title):find(Lower(comp), 1, true) then name = comp .. " - " .. title end
 local slug = Lower(file:gsub("%.mid$", "")):gsub("[-_]+", " ")
-if (IsRelevant(q, name) or IsRelevant(aq, name) or IsRelevant(aq, slug)) and not IsBadMidiTitle(name .. " " .. slug) then
+if (IsRelevant(q, name) or IsRelevant(aq, name) or IsRelevant(aq, slug)) then
+local flags = FlagMidiTitle(name .. " " .. slug)
 local score = 0
 if Lower(name):find("piano", 1, true) or slug:find("piano", 1, true) then score = score + 20 end
 if slug:find("solo", 1, true) or slug:find("original", 1, true) then score = score + 10 end
 local id = ShortId(file)
-out[#out + 1] = { code = "MF-" .. id, src = "Mfiles", kind = "mf", id = id, title = name, url = "https://www.mfiles.co.uk/downloads/" .. file, score = score, ord = rawCount }
+out[#out + 1] = { code = "MF-" .. id, src = "Mfiles", kind = "mf", id = id, title = name, url = "https://www.mfiles.co.uk/downloads/" .. file, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 end
@@ -3449,10 +3489,11 @@ end
 end
 if #out == 0 and rawCount == 0 and lastErr then return {}, lastErr, 0 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 4 do table.remove(out) end
+while #out > 8 do table.remove(out) end
 return out, nil, rawCount
 end
 local function SearchMC(q)
@@ -3469,21 +3510,23 @@ if not seen[token] then
 seen[token] = true
 rawCount = rawCount + 1
 title = HtmlDecode(title):gsub("%s+", " ")
-if (IsRelevant(q, title) or IsRelevant(aq, title)) and not IsBadMidiTitle(title) then
+if (IsRelevant(q, title) or IsRelevant(aq, title)) then
+local flags = FlagMidiTitle(title)
 local tl = Lower(title)
 local score = 0
 if tl:find("piano", 1, true) then score = score + 20 end
 if tl:find("nocturne", 1, true) or tl:find("waltz", 1, true) or tl:find("etude", 1, true) or tl:find("prelude", 1, true) or tl:find("sonata", 1, true) or tl:find("mazurka", 1, true) then score = score + 10 end
 local id = ShortId(token)
-out[#out + 1] = { code = "MC-" .. id, src = "MidiCities", kind = "mc", id = id, title = title, url = "https://www.midicities.com/ViewSong?token=" .. token .. "&fileType=midi&handler=DownloadFile", score = score, ord = rawCount }
+out[#out + 1] = { code = "MC-" .. id, src = "MidiCities", kind = "mc", id = id, title = title, url = "https://www.midicities.com/ViewSong?token=" .. token .. "&fileType=midi&handler=DownloadFile", score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 end
 table.sort(out, function(a, b)
+if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 4 do table.remove(out) end
+while #out > 8 do table.remove(out) end
 return out, nil, rawCount
 end
 local function MapEvents(raw)
@@ -4124,53 +4167,79 @@ end
     local ok2, width = pcall(function() return topbarWidget.AbsoluteSize.X end)
     return ok2 and type(width) == "number" and width > 120
   end
+  local function ButtonOverlapsMini(v, mbPos, mbR, mbB, vw, vh)
+    local okc, inside, x1, y1, x2, y2 = pcall(function()
+      local shown = true
+      local up = v
+      while up do
+        if up:IsA("GuiObject") and not up.Visible then shown = false; break end
+        if up:IsA("LayerCollector") and not up.Enabled then shown = false; break end
+        up = up.Parent
+      end
+      if not shown then return false end
+      local p, sz = v.AbsolutePosition, v.AbsoluteSize
+      local ax1, ay1, ax2, ay2 = p.X, p.Y, p.X + sz.X, p.Y + sz.Y
+      up = v.Parent
+      while up do
+        if up:IsA("GuiObject") then
+          if up.ClipsDescendants then
+            local pp, ps = up.AbsolutePosition, up.AbsoluteSize
+            if pp.X > ax1 then ax1 = pp.X end
+            if pp.Y > ay1 then ay1 = pp.Y end
+            if pp.X + ps.X < ax2 then ax2 = pp.X + ps.X end
+            if pp.Y + ps.Y < ay2 then ay2 = pp.Y + ps.Y end
+            if ax2 <= ax1 + 0.5 or ay2 <= ay1 + 0.5 then return false end
+          end
+        elseif up:IsA("LayerCollector") then
+          break
+        end
+        up = up.Parent
+      end
+      if ax2 <= 0 or ay2 <= 0 or ax1 >= vw or ay1 >= vh then return false end
+      return true, ax1, ay1, ax2, ay2
+    end)
+    if okc and inside and x2 - x1 > 4 and y2 - y1 > 4 and x1 < mbR - 4 and x2 > mbPos.X + 4 and y1 < mbB - 4 and y2 > mbPos.Y + 4 then
+      return true
+    end
+    return false
+  end
   local function TopbarCoversMini()
     if not miniBar then return false end
-    if not topbarGui or not topbarGui.Parent then
-      local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
-      topbarGui = pg and pg:FindFirstChild("TopbarStandard")
-    end
-    if not topbarGui then return false end
     local mbPos, mbSize = miniBar.AbsolutePosition, miniBar.AbsoluteSize
     if mbSize.X < 4 or mbSize.Y < 4 then return false end
     local mbR, mbB = mbPos.X + mbSize.X, mbPos.Y + mbSize.Y
     local cam = Workspace.CurrentCamera
     local vs = cam and cam.ViewportSize or Vector2.new(800, 500)
     local vw, vh = vs.X, vs.Y
-    local ok, desc = pcall(function() return topbarGui:GetDescendants() end)
-    if not ok or type(desc) ~= "table" then return false end
-    for _, v in ipairs(desc) do
-      if v:IsA("GuiButton") and v.Visible then
-        local okc, inside, x1, y1, x2, y2 = pcall(function()
-          local shown = true
-          local up = v
-          while up and up ~= topbarGui do
-            if up:IsA("GuiObject") and not up.Visible then shown = false; break end
-            if up:IsA("LayerCollector") and not up.Enabled then shown = false; break end
-            up = up.Parent
-          end
-          if not shown then return false end
-          local p, sz = v.AbsolutePosition, v.AbsoluteSize
-          local ax1, ay1, ax2, ay2 = p.X, p.Y, p.X + sz.X, p.Y + sz.Y
-          up = v.Parent
-          while up and up:IsA("GuiObject") do
-            if up.ClipsDescendants then
-              local pp, ps = up.AbsolutePosition, up.AbsoluteSize
-              if pp.X > ax1 then ax1 = pp.X end
-              if pp.Y > ay1 then ay1 = pp.Y end
-              if pp.X + ps.X < ax2 then ax2 = pp.X + ps.X end
-              if pp.Y + ps.Y < ay2 then ay2 = pp.Y + ps.Y end
-              if ax2 <= ax1 + 0.5 or ay2 <= ay1 + 0.5 then return false end
-            end
-            up = up.Parent
-          end
-          if ax2 <= 0 or ay2 <= 0 or ax1 >= vw or ay1 >= vh then return false end
-          return true, ax1, ay1, ax2, ay2
-        end)
-        if okc and inside and x2 - x1 > 4 and y2 - y1 > 4 and x1 < mbR - 4 and x2 > mbPos.X + 4 and y1 < mbB - 4 and y2 > mbPos.Y + 4 then
-          return true
+    local roots = {}
+    local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then roots[#roots + 1] = pg end
+    pcall(function()
+      local cg = game:GetService("CoreGui")
+      if cg then roots[#roots + 1] = cg end
+    end)
+    local visited, count = {}, 0
+    local function Scan(node, depth)
+      if not node or count >= 700 or depth > 28 then return false end
+      if node == gui or node == miniGui or node == confirmGui then return false end
+      if node:IsA("GuiObject") and not node.Visible then return false end
+      if node:IsA("LayerCollector") and not node.Enabled then return false end
+      if visited[node] then return false end
+      visited[node] = true
+      count = count + 1
+      if node:IsA("GuiButton") then
+        if ButtonOverlapsMini(node, mbPos, mbR, mbB, vw, vh) then return true end
+      end
+      local ok, kids = pcall(function() return node:GetChildren() end)
+      if ok and type(kids) == "table" then
+        for i = 1, #kids do
+          if Scan(kids[i], depth + 1) then return true end
         end
       end
+      return false
+    end
+    for i = 1, #roots do
+      if Scan(roots[i], 0) then return true end
     end
     return false
   end
@@ -4866,16 +4935,56 @@ end
       Stage("Mutopia " .. #mp .. " 首 · 正在查询 Mfiles...", "搜索中：候选" .. (#cc + #bm + #mw + #mc + #mp) .. "首 | 查 Mfiles...")
       local mf, e6 = SearchMF(q)
       if not Alive() then return end
-      local cands = {}
       local groups = { cc, bm, mw, mc, mp, mf }
-      for i = 1, 4 do
-        for g = 1, #groups do
-          local x = groups[g][i]
-          if x then cands[#cands + 1] = x end
+      local cleanGroups = {}
+      for g = 1, #groups do
+        local cg = {}
+        local src = groups[g]
+        for i = 1, #src do
+          local x = src[i]
+          if x.clean and not (x.flags and x.flags.always) then cg[#cg + 1] = x end
+        end
+        cleanGroups[g] = cg
+      end
+      local cands = {}
+      local added, round = 0, 1
+      while added < 14 do
+        local any = false
+        for g = 1, #cleanGroups do
+          local x = cleanGroups[g][round]
+          if x then
+            cands[#cands + 1] = x
+            added = added + 1
+            any = true
+            if added >= 14 then break end
+          end
+        end
+        if not any then break end
+        round = round + 1
+      end
+      local assigned = {}
+      for _, key in ipairs({ "easy", "transpose", "adapt", "ckey" }) do
+        local listed, taken = {}, 0
+        for r = 1, 8 do
+          for g = 1, #groups do
+            local x = groups[g][r]
+            if x and x.flags and x.flags[key] and not x.flags.always and PassesFilter(x) and not assigned[x] then
+              listed[#listed + 1] = x
+            end
+          end
+        end
+        for i = 1, #listed do
+          if taken >= 2 then break end
+          local x = listed[i]
+          if not assigned[x] then
+            assigned[x] = true
+            cands[#cands + 1] = x
+            taken = taken + 1
+          end
         end
       end
       local total = #cands
-      local maxTry = math.min(total, 14)
+      local maxTry = total
       local checked, rejected, failed = 0, 0, 0
       local lastFail = nil
       if total > 0 then
@@ -5509,41 +5618,59 @@ end
     local function UpdateFilterUI()
       for i = 1, #filterDefs do
         local key, label = filterDefs[i][1], filterDefs[i][2]
-        local chip = filterChips[key]
-        if chip then
+        local it = filterChips[key]
+        if it then
           local on = excludeState[key] == true
-          chip.Text = (on and "✓ " or "") .. label
-          chip.BackgroundColor3 = on and Color3.fromRGB(28, 66, 60) or Color3.fromRGB(18, 25, 40)
-          chip.TextColor3 = on and Color3.fromRGB(126, 236, 194) or Color3.fromRGB(116, 132, 160)
-          local st = chip:FindFirstChildOfClass("UIStroke")
-          if st then
-            st.Color = on and Color3.fromRGB(58, 158, 132) or Color3.fromRGB(38, 49, 72)
-            st.Transparency = on and 0.25 or 0.5
-          end
+          it.tick.Visible = on
+          it.box.BackgroundColor3 = on and Color3.fromRGB(30, 70, 62) or Color3.fromRGB(16, 22, 34)
+          it.stroke.Color = on and Color3.fromRGB(86, 204, 168) or Color3.fromRGB(52, 66, 92)
+          it.stroke.Transparency = on and 0.15 or 0.45
+          it.label.TextColor3 = on and Color3.fromRGB(206, 222, 240) or Color3.fromRGB(118, 134, 164)
         end
       end
     end
     for i = 1, #filterDefs do
       local key, label = filterDefs[i][1], filterDefs[i][2]
-      local chip = Instance.new("TextButton")
-      chip.Position = UDim2.new(0, 30 + (i - 1) * 113, 0, 0)
-      chip.Size = UDim2.new(0, 108, 1, 0)
-      chip.BackgroundColor3 = Color3.fromRGB(18, 25, 40)
-      chip.BorderSizePixel = 0
-      chip.AutoButtonColor = false
-      chip.Font = Enum.Font.GothamBold
-      chip.TextSize = 9
-      chip.Text = "✓ " .. label
-      chip.TextColor3 = Color3.fromRGB(126, 236, 194)
-      chip.Parent = filterRow
-      Corner(chip, 7)
-      local chipStroke = Instance.new("UIStroke")
-      chipStroke.Thickness = 1
-      chipStroke.Color = Color3.fromRGB(58, 158, 132)
-      chipStroke.Transparency = 0.25
-      chipStroke.Parent = chip
-      filterChips[key] = chip
-      chip.MouseButton1Click:Connect(Guard("Filter", function()
+      local item = Instance.new("TextButton")
+      item.Position = UDim2.new(0, 30 + (i - 1) * 112, 0, 0)
+      item.Size = UDim2.new(0, 104, 1, 0)
+      item.BackgroundTransparency = 1
+      item.BorderSizePixel = 0
+      item.Text = ""
+      item.AutoButtonColor = false
+      item.Parent = filterRow
+      local sq = Instance.new("Frame")
+      sq.Position = UDim2.new(0, 0, 0.5, -7)
+      sq.Size = UDim2.new(0, 14, 0, 14)
+      sq.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+      sq.BorderSizePixel = 0
+      sq.Parent = item
+      Corner(sq, 3)
+      local sqStroke = Instance.new("UIStroke")
+      sqStroke.Thickness = 1
+      sqStroke.Color = Color3.fromRGB(52, 66, 92)
+      sqStroke.Transparency = 0.45
+      sqStroke.Parent = sq
+      local tick = Instance.new("TextLabel")
+      tick.Size = UDim2.new(1, 0, 1, 0)
+      tick.BackgroundTransparency = 1
+      tick.Text = "✓"
+      tick.Font = Enum.Font.GothamBold
+      tick.TextSize = 11
+      tick.TextColor3 = Color3.fromRGB(146, 244, 208)
+      tick.Parent = sq
+      local lbl = Instance.new("TextLabel")
+      lbl.Position = UDim2.new(0, 20, 0, 0)
+      lbl.Size = UDim2.new(1, -20, 1, 0)
+      lbl.BackgroundTransparency = 1
+      lbl.Text = label
+      lbl.Font = Enum.Font.Gotham
+      lbl.TextSize = 10
+      lbl.TextColor3 = Color3.fromRGB(118, 134, 164)
+      lbl.TextXAlignment = Enum.TextXAlignment.Left
+      lbl.Parent = item
+      filterChips[key] = { box = sq, stroke = sqStroke, tick = tick, label = lbl }
+      item.MouseButton1Click:Connect(Guard("Filter", function()
         excludeState[key] = not excludeState[key]
         UpdateFilterUI()
         SaveData()
@@ -5830,7 +5957,7 @@ end
       if closedUI then return end
       if miniGui then
         local now = os.clock()
-        if now - lastTopbarCheck > 0.08 then
+        if now - lastTopbarCheck > 0.12 then
           lastTopbarCheck = now
           topbarCovered = TopbarCoversMini()
         end
