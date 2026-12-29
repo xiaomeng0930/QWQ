@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.8"
+local SCRIPT_VERSION = "4.7.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9750,11 +9750,12 @@ MinigameTab:Toggle({
       end
       table.sort(cells, function(a, b2) return a.score > b2.score end)
     end
-    local function findVCF(b, side, maxDepth, deadline)
+    local function findVCF(b, side, maxDepth, deadline, nowFn, allowFrame)
       local opp = 3 - side
       local aborted = false
       local function dfs(depth)
-        if os.clock() > deadline then
+        allowFrame()
+        if nowFn() > deadline then
           aborted = true
           return nil
         end
@@ -9767,6 +9768,7 @@ MinigameTab:Toggle({
         if depth < 2 then return nil end
         local forcing = {}
         for i = 1, #cells do
+          allowFrame()
           local c = cells[i]
           if b[c.idx] == 0 then
             b[c.idx] = side
@@ -9787,6 +9789,7 @@ MinigameTab:Toggle({
         table.sort(forcing, function(a, b2) return a.vcfScore > b2.vcfScore end)
         local limit = math.min(#forcing, 10)
         for i = 1, limit do
+          allowFrame()
           local c = forcing[i]
           b[c.idx] = side
           local wins = findWinCells(b, side, cells)
@@ -9817,8 +9820,27 @@ MinigameTab:Toggle({
       return res, aborted
     end
     
-    function AI.choose(b, me)
+    function AI.choose(b, me, keepComputeBudget)
       local t0 = os.clock()
+      local paused = 0
+      local nextYield = 0
+      local function nowFn()
+        if keepComputeBudget then
+          return os.clock() - paused
+        end
+        return os.clock()
+      end
+      local function allowFrame()
+        local now = os.clock()
+        if now >= nextYield then
+          local before = now
+          task.wait()
+          if keepComputeBudget then
+            paused = paused + (os.clock() - before)
+          end
+          nextYield = os.clock() + 0.008
+        end
+      end
       local opp = 3 - me
       local cells = collectCandidates(b)
       if #cells == 0 then return nil end
@@ -9837,6 +9859,7 @@ MinigameTab:Toggle({
       if #oppWins > 0 then return oppWins[1].x, oppWins[1].y, "block" end
       local scanLimit = math.min(#cells, 28)
       for i = 1, scanLimit do
+        allowFrame()
         local c = cells[i]
         if b[c.idx] == 0 then
           b[c.idx] = me
@@ -9845,10 +9868,11 @@ MinigameTab:Toggle({
           if #wins >= 2 then return c.x, c.y, "double" end
         end
       end
-      local vcfMove = findVCF(b, me, 10, t0 + 0.28)
+      local vcfMove = findVCF(b, me, 10, t0 + 0.28, nowFn, allowFrame)
       if vcfMove then return vcfMove.x, vcfMove.y, "vcf" end
       local oppDouble = nil
       for i = 1, scanLimit do
+        allowFrame()
         local c = cells[i]
         if b[c.idx] == 0 then
           b[c.idx] = opp
@@ -9870,7 +9894,8 @@ MinigameTab:Toggle({
       local nodes = 0
       local function negamax(side, depth, alpha, beta)
         nodes = nodes + 1
-        if nodes % 32 == 0 and os.clock() > deadline then
+        allowFrame()
+        if nodes % 32 == 0 and nowFn() > deadline then
           aborted = true
           return 0
         end
@@ -9918,6 +9943,7 @@ MinigameTab:Toggle({
         local localBest = nil
         local localScore = -INF
         for i = 1, #rootMoves do
+          allowFrame()
           local c = rootMoves[i]
           b[c.idx] = me
           local score
@@ -9983,7 +10009,7 @@ MinigameTab:Toggle({
         return
       end
       local board = boardFromState(cur)
-      local x, y, reason = GomokuAI.choose(board, side)
+      local x, y, reason = GomokuAI.choose(board, side, not practice)
       if not gomokuEnabled or token ~= gomokuToken or not IsRunActive() then
         if gomokuPlanKey == key then gomokuPlanKey = nil end
         return
