@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.29"
+local SCRIPT_VERSION = "4.3.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4076,6 +4076,7 @@ end
     end
     return events, info
   end
+  local function BuildPianoUIScope()
   local gui, panel, uiScale, list, box, searchBtn, startBtn, stopBtn, closeBtn, collapseBtn, statusLabel, titleBar, nowBar, nowProgressFill, subtitleLabel, bodyFrame, titleLabel
   local miniGui, miniBar, miniTitle, miniSub, miniTime, miniProgress, miniOpenBtn, miniCloseBtn, miniCover, miniDiscTxt
   local miniBaseEnabled = false
@@ -6051,6 +6052,8 @@ end
   end
   pcall(LoadData)
   return Open
+  end
+  return BuildPianoUIScope()
 end)()
 PlayerTab:Button({
   Title = "自动弹钢琴",
