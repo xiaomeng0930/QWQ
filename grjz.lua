@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.9"
+local SCRIPT_VERSION = "4.4.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2743,7 +2743,8 @@ local OpenPianoLibrary = (function()
   local UIS = UserInputService
   local CacheDir = Folder .. "/piano_cache"
   local LibraryFile = Folder .. "/piano_library.json"
-  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true, other = true, short = true }
+  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true, other = true, short = true, precise = false }
+  local preciseQuery = ""
   local metaCache = {}
   local function EventsDuration(events)
     if type(events) ~= "table" or #events == 0 then return 0 end
@@ -3299,8 +3300,27 @@ local function HasAnyFlag(f)
 for _, v in pairs(f or {}) do if v then return true end end
 return false
 end
+local function NormalizeMatchText(s)
+s = Lower(tostring(s or ""))
+s = s:gsub("[%s%-_/|%.,%(%[%]%)%+%&!%?:;]", " ")
+s = s:gsub("·", " "):gsub("—", " "):gsub("–", " "):gsub("（", " "):gsub("）", " "):gsub("【", " "):gsub("】", " "):gsub("，", " "):gsub("。", " "):gsub("、", " "):gsub("：", " "):gsub("；", " "):gsub("《", " "):gsub("》", " "):gsub("“", " "):gsub("”", " "):gsub("‘", " "):gsub("’", " ")
+s = s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+return s
+end
+local function PreciseTitleMatch(title, q)
+local t = NormalizeMatchText(title)
+local query = NormalizeMatchText(q)
+if query == "" then return true end
+if t == query then return true end
+if #t > #query then
+if t:sub(1, #query) == query and t:sub(#query + 1, #query + 1) == " " then return true end
+if t:sub(-#query) == query and t:sub(-#query - 1, -#query - 1) == " " then return true end
+end
+return t:find(" " .. query .. " ", 1, true) ~= nil
+end
 local function PassesFilter(rec)
 local f = rec and rec.flags
+if excludeState.precise and not PreciseTitleMatch(rec and rec.title, preciseQuery) then return false end
 if not f then return true end
 if f.ckey and excludeState.ckey then return false end
 if f.easy and excludeState.easy then return false end
@@ -4691,7 +4711,7 @@ end
       searchPhTitle.Text = "搜索中..."
       searchPhSub.Text = searchMsg ~= "" and searchMsg or "正在检索多个曲谱来源，请稍候"
     elseif refiltering then
-      searchPhTitle.Text = "正在刷新排除项..."
+      searchPhTitle.Text = "正在刷新筛选..."
       searchPhSub.Text = searchMsg ~= "" and searchMsg or "使用已缓存候选重新筛选，不重新搜索"
     elseif searchDone then
       searchPhTitle.Text = "没有找到可弹奏的曲目"
@@ -4905,7 +4925,7 @@ end
     elseif key == "fav" and #favorites == 0 then
       setStatus("还没有收藏音乐\n点歌曲右侧 ☆ 收藏")
     elseif key == "result" and #results == 0 then
-      setStatus(searching and "正在搜索校验..." or "输入歌名，点「搜索」\n排除项：打勾=排除，取消=允许")
+      setStatus(searching and "正在搜索校验..." or "输入歌名，点「搜索」\n打勾=排除 · 精准搜索=只留精准匹配")
     elseif selected then
       setStatus("已选: " .. selected.title .. "\n" .. RecInfoText(selected))
     else
@@ -4965,7 +4985,7 @@ end
         local src = groups[g]
         for i = 1, #src do
           local x = src[i]
-          if x.clean then cg[#cg + 1] = x end
+          if x.clean and PassesFilter(x) then cg[#cg + 1] = x end
         end
         if #cg > 1 then
           table.sort(cg, function(a, b)
@@ -5035,6 +5055,7 @@ end
   local function DoSearch()
     local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
     if q == "" then setStatus("先输入歌名、拼音或首字母"); return end
+    preciseQuery = q
     searchSeq = searchSeq + 1
     local seq = searchSeq
     searching = true
@@ -5151,7 +5172,7 @@ end
     searching = false
     refiltering = true
     searchDone = false
-    searchMsg = "按当前排除项刷新结果..."
+    searchMsg = "按当前筛选刷新结果..."
     results = {}
     resultSeen = {}
     local cands = BuildCandidates(lastGroups)
@@ -5183,16 +5204,16 @@ end
     if not needWork then
       refiltering = false
       searchDone = true
-      searchMsg = #results > 0 and ("排除项已生效 · 可弹 " .. #results .. " 首") or "当前排除项下没有可弹结果\n取消部分排除项试试"
+      searchMsg = #results > 0 and ("筛选已生效 · 可弹 " .. #results .. " 首") or "当前筛选下没有可弹结果\n取消部分筛选试试"
     end
     if activeTab == "result" then RenderList() end
     if not needWork then
       setStatus(searchMsg)
       return
     end
-    searchMsg = "按当前排除项校验候选\n已通过 " .. #results .. " 首，正在补全..."
+    searchMsg = "按当前筛选校验候选\n已通过 " .. #results .. " 首，正在补全..."
     if activeTab == "result" then RefreshSearchPlaceholder() end
-    setStatus("排除项已生效，正在补全候选\n已通过 " .. #results .. " 首")
+    setStatus("筛选已生效，正在补全候选\n已通过 " .. #results .. " 首")
     task.spawn(Guard("RefilterThread", function()
       local function Alive()
         return seq == searchSeq and not closedUI and IsRunActive()
@@ -5206,17 +5227,17 @@ end
           if not Alive() then return end
           if RecordResult(r, ok, events, info) then AddResults({ r }) end
           if #results < 8 then
-            local pMsg = "按当前排除项校验 " .. i .. "/" .. #pending .. "\n已通过 " .. #results .. " 首"
+            local pMsg = "按当前筛选校验 " .. i .. "/" .. #pending .. "\n已通过 " .. #results .. " 首"
             searchMsg = pMsg
             if activeTab == "result" and #results == 0 then RefreshSearchPlaceholder() end
-            setStatus("正在按新排除项补全\n已通过 " .. #results .. " 首")
+            setStatus("正在按新筛选补全\n已通过 " .. #results .. " 首")
           end
         end
       end
       if not Alive() then return end
       refiltering = false
       searchDone = true
-      searchMsg = #results > 0 and ("排除项已生效 · 可弹 " .. #results .. " 首") or "当前排除项下没有可弹结果\n取消部分排除项试试"
+      searchMsg = #results > 0 and ("筛选已生效 · 可弹 " .. #results .. " 首") or "当前筛选下没有可弹结果\n取消部分筛选试试"
       if activeTab == "result" then RenderList() end
       setStatus(searchMsg)
     end))
@@ -5771,7 +5792,7 @@ end
     filterLbl.Position = UDim2.new(0, 2, 0, 0)
     filterLbl.Size = UDim2.new(0, 28, 1, 0)
     filterLbl.BackgroundTransparency = 1
-    filterLbl.Text = "排除"
+    filterLbl.Text = "筛选"
     filterLbl.Font = Enum.Font.GothamBold
     filterLbl.TextSize = 9
     filterLbl.TextColor3 = Color3.fromRGB(126, 142, 174)
@@ -5783,7 +5804,8 @@ end
       { "transpose", "移调版" },
       { "adapt", "改编版" },
       { "other", "其他类型" },
-      { "short", "过短" },
+      { "short", "太短" },
+      { "precise", "精准搜索" },
     }
     local filterChips = {}
     local function UpdateFilterUI()
@@ -5803,8 +5825,8 @@ end
     for i = 1, #filterDefs do
       local key, label = filterDefs[i][1], filterDefs[i][2]
       local item = Instance.new("TextButton")
-      item.Position = UDim2.new(0, 30 + (i - 1) * 76, 0, 0)
-      item.Size = UDim2.new(0, 74, 1, 0)
+      item.Position = UDim2.new(0, 30 + (i - 1) * 64, 0, 0)
+      item.Size = UDim2.new(0, 62, 1, 0)
       item.BackgroundTransparency = 1
       item.BorderSizePixel = 0
       item.Text = ""
@@ -5831,12 +5853,12 @@ end
       tick.TextColor3 = Color3.fromRGB(146, 244, 208)
       tick.Parent = sq
       local lbl = Instance.new("TextLabel")
-      lbl.Position = UDim2.new(0, 20, 0, 0)
-      lbl.Size = UDim2.new(1, -20, 1, 0)
+      lbl.Position = UDim2.new(0, 17, 0, 0)
+      lbl.Size = UDim2.new(1, -17, 1, 0)
       lbl.BackgroundTransparency = 1
       lbl.Text = label
       lbl.Font = Enum.Font.Gotham
-      lbl.TextSize = 10
+      lbl.TextSize = 9
       lbl.TextColor3 = Color3.fromRGB(118, 134, 164)
       lbl.TextXAlignment = Enum.TextXAlignment.Left
       lbl.Parent = item
@@ -5848,7 +5870,7 @@ end
         if lastGroups then
           RefilterFromCache()
         elseif activeTab == "result" then
-          setStatus("排除项已更新\n输入歌名后点「搜索」")
+          setStatus("筛选已更新\n输入歌名后点「搜索」")
         end
       end))
     end
