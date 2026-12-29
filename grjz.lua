@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.2"
+local SCRIPT_VERSION = "4.8.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10077,16 +10077,16 @@ MinigameTab:Toggle({
         else
           local pace = math.random()
           if pace < 0.14 then
-            target = 2.4 + math.random() * 0.9
+            target = 2.2 + math.random() * 0.7
           elseif pace < 0.86 then
-            target = 3.3 + math.random() * 2.5
+            target = 2.9 + math.random() * 2.0
           else
-            target = 6.0 + math.random() * 2.5
+            target = 5.2 + math.random() * 1.8
           end
           if moveCount >= 6 and moveCount <= 32 then
-            target = target + 0.4 + math.random() * 0.8
+            target = target + 0.3 + math.random() * 0.6
           elseif moveCount >= 33 then
-            target = target + 0.2 + math.random() * 0.6
+            target = target + 0.2 + math.random() * 0.4
           end
         end
         if hard then
