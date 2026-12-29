@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.6"
+local SCRIPT_VERSION = "4.7.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9989,21 +9989,30 @@ MinigameTab:Toggle({
       local target = 0
       if not practice then
         if reason == "block" or reason == "doubleBlock" then
-          target = 0.45 + math.random() * 0.4
+          target = 1.15 + math.random() * 0.85
         elseif reason == "win" then
-          target = 0.85 + math.random() * 0.5
+          target = 1.8 + math.random() * 1.1
         else
-          target = 1.35 + math.random() * 1.25
+          local pace = math.random()
+          if pace < 0.14 then
+            target = 2.1 + math.random() * 0.9
+          elseif pace < 0.86 then
+            target = 3.1 + math.random() * 2.4
+          else
+            target = 5.8 + math.random() * 2.4
+          end
           if moveCount >= 6 and moveCount <= 32 then
-            target = target + 0.35
+            target = target + 0.4 + math.random() * 0.8
+          elseif moveCount >= 33 then
+            target = target + 0.2 + math.random() * 0.6
           end
         end
         local remain = 45
         if type(cur.TurnEndsAt) == "number" then
           remain = cur.TurnEndsAt - Workspace:GetServerTimeNow()
         end
-        local maxTarget = remain - 1.2
-        if maxTarget < 0.25 then maxTarget = 0.25 end
+        local maxTarget = remain - 2.5
+        if maxTarget < 0.3 then maxTarget = 0.3 end
         if target > maxTarget then target = maxTarget end
       end
       local waitTime = target - (os.clock() - startClock)
