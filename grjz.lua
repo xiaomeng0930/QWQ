@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.2"
+local SCRIPT_VERSION = "4.7.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9174,6 +9174,8 @@ local armWrestlingMyScore = nil
 local armWrestlingOppScore = nil
 local armWrestlingRemaining = nil
 local armWrestlingConsecutiveHits = 0
+local armWrestlingLastHitTime = nil
+local armWrestlingHitStreakWindow = 10
 local armWrestlingCountedHitId = nil
 local armWrestlingPlanId = nil
 local armWrestlingPlanMiss = false
@@ -9196,6 +9198,7 @@ local function StopArmWrestling()
   armWrestlingOppScore = nil
   armWrestlingRemaining = nil
   armWrestlingConsecutiveHits = 0
+  armWrestlingLastHitTime = nil
   armWrestlingCountedHitId = nil
   armWrestlingPlanId = nil
   armWrestlingPlanMiss = false
@@ -9220,7 +9223,7 @@ end
 local function ShouldArmWrestlingMiss(skill)
   if not CanArmWrestlingMiss() then return false end
   if type(skill) ~= "table" then return false end
-  if armWrestlingConsecutiveHits >= 2 then return true end
+  if armWrestlingConsecutiveHits >= 2 and type(armWrestlingLastHitTime) == "number" and os.clock() - armWrestlingLastHitTime <= armWrestlingHitStreakWindow then return true end
   local width = tonumber(skill.Width) or 50
   local speed = (tonumber(skill.Speed) or 200) * (tonumber(skill.SpeedScale) or 1)
   local widthFactor = math.clamp((70 - width) / 40, 0, 1)
@@ -9321,6 +9324,7 @@ MinigameTab:Toggle({
             armWrestlingState = data.state
             if data.state == "Countdown" then
               armWrestlingConsecutiveHits = 0
+              armWrestlingLastHitTime = nil
               armWrestlingCountedHitId = nil
             end
           end
@@ -9379,9 +9383,16 @@ MinigameTab:Toggle({
             armWrestlingLastFire = now
             if missed then
               armWrestlingConsecutiveHits = 0
+              armWrestlingLastHitTime = nil
             elseif armWrestlingCountedHitId ~= skill.Id then
               armWrestlingCountedHitId = skill.Id
-              armWrestlingConsecutiveHits = armWrestlingConsecutiveHits + 1
+              local clock = os.clock()
+              if type(armWrestlingLastHitTime) == "number" and clock - armWrestlingLastHitTime <= armWrestlingHitStreakWindow then
+                armWrestlingConsecutiveHits = armWrestlingConsecutiveHits + 1
+              else
+                armWrestlingConsecutiveHits = 1
+              end
+              armWrestlingLastHitTime = clock
             end
             clickRequest:FireServer(skill.Id, t, getAngle(skill, t))
           end
