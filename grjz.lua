@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.0"
+local SCRIPT_VERSION = "4.3.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -302,8 +302,29 @@ if typeof(winduiSrc) ~= "string" or #winduiSrc < 1000 then
     end
   end
 end
-if typeof(winduiSrc) ~= "string" then return end
-local WindUI = loadstring(winduiSrc)()
+local windFn, windErr = nil, nil
+if typeof(winduiSrc) == "string" then windFn, windErr = loadstring(winduiSrc) end
+if not windFn then
+  pcall(function() if typeof(delfile) == "function" then delfile(WINDUI_PATH) end end)
+  local ok2, data2 = pcall(function() return game:HttpGet(WINDUI_URL) end)
+  if ok2 and typeof(data2) == "string" and #data2 > 1000 then
+    winduiSrc = data2
+    windFn, windErr = loadstring(winduiSrc)
+    if windFn and typeof(writefile) == "function" then pcall(function() writefile(WINDUI_PATH, data2) end) end
+  end
+end
+if not windFn then
+  CopyDiag("[grjz " .. SCRIPT_VERSION .. "][ERR WindUILoad] " .. tostring(windErr) .. "\nLEN " .. tostring(type(winduiSrc) == "string" and #winduiSrc or 0))
+  return
+end
+local windOk, WindUI = xpcall(windFn, function(e)
+  if debug and debug.traceback then return tostring(e) .. "\n" .. debug.traceback("", 2) end
+  return tostring(e)
+end)
+if not windOk then
+  CopyDiag("[grjz " .. SCRIPT_VERSION .. "][ERR WindUIRun] " .. tostring(WindUI))
+  return
+end
 pcall(function()
   if WindUI and type(WindUI.ToggleAcrylic) == "function" then
     local OrigToggleAcrylic = WindUI.ToggleAcrylic
