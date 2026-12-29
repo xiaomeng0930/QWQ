@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.2"
+local SCRIPT_VERSION = "4.3.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4203,6 +4203,20 @@ end
     end
     return false
   end
+  local function IsVisualBarrier(node)
+    local ok, res = pcall(function()
+      if node:IsA("GuiButton") then return true end
+      if node:IsA("ImageLabel") then return node.Image ~= "" and node.ImageTransparency < 0.9 end
+      if node:IsA("TextLabel") then return node.Text ~= "" and node.TextTransparency < 0.9 end
+      if node:IsA("Frame") or node:IsA("ScrollingFrame") then
+        if node.BackgroundTransparency < 0.85 then return true end
+        local st = node:FindFirstChildOfClass("UIStroke")
+        if st and st.Enabled and st.Transparency < 0.8 then return true end
+      end
+      return false
+    end)
+    return ok and res
+  end
   local function TopbarCoversMini()
     if not miniBar then return false end
     local mbPos, mbSize = miniBar.AbsolutePosition, miniBar.AbsoluteSize
@@ -4227,7 +4241,7 @@ end
       if visited[node] then return false end
       visited[node] = true
       count = count + 1
-      if node:IsA("GuiButton") then
+      if IsVisualBarrier(node) then
         if ButtonOverlapsMini(node, mbPos, mbR, mbB, vw, vh) then return true end
       end
       local ok, kids = pcall(function() return node:GetChildren() end)
