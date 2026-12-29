@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.23"
+local SCRIPT_VERSION = "4.2.24"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -443,7 +443,7 @@ local Window = WindUI:CreateWindow({
   Folder = Folder,
   Size = UDim2.new(0, 620, 0, 460),
   Theme = "AnimeGlass",
-  Acrylic = true,
+  Acrylic = false,
   Transparent = true,
   Radius = 20,
   ElementsRadius = 24,
@@ -479,6 +479,11 @@ local function ShowMainWindow()
     end
     Window.Closed = true
     Window:Open()
+    pcall(function() WindUI:ToggleAcrylic(false) end)
+  end)
+  task.delay(0.2, function()
+    if not IsRunActive() then return end
+    pcall(function() WindUI:ToggleAcrylic(false) end)
   end)
   task.delay(0.8, function()
     if not IsRunActive() then return end
@@ -1564,7 +1569,12 @@ TrackConn(UserInputService.InputEnded:Connect(MarkOwnFn(function(input)
         local moved = (input.Position - clickStartPos).Magnitude
         local elapsed = tick() - clickStartTime
         if moved < 8 and elapsed < 0.5 and windowReady then
-          if Window.Closed then Window:Open() else Window:Close() end
+          if Window.Closed then
+            Window:Open()
+            pcall(function() WindUI:ToggleAcrylic(false) end)
+          else
+            Window:Close()
+          end
         end
       end
       clickStartPos = nil
@@ -8218,7 +8228,7 @@ SettingsTab:Button({
       ColorSequenceKeypoint.new(0.5, Color3.fromHex("#22D3EE")),
       ColorSequenceKeypoint.new(1, Color3.fromHex("#60A5FA")),
     })
-    pcall(function() WindUI:ToggleAcrylic(true) end)
+    pcall(function() WindUI:ToggleAcrylic(false) end)
     pcall(function() Window:SetUIScale(1) end)
     pcall(function() Window:ToggleTransparency(true) end)
     WindUI:Notify({ Title = "🔄 重置", Content = "已恢复默认设置", Duration = 3 })
