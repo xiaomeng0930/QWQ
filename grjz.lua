@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.7"
+local SCRIPT_VERSION = "4.4.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8844,7 +8844,9 @@ local function CollectLobbyGlass()
     end
   end
   local roots = {}
-  local newRoot = Workspace:FindFirstChild("GlassBridgeChallenge")
+  local obbyArea = Workspace:FindFirstChild("ObbyArea")
+  local newRoot = obbyArea and obbyArea:FindFirstChild("GlassBridgeChallenge")
+  if not newRoot then newRoot = Workspace:FindFirstChild("GlassBridgeChallenge", true) end
   if newRoot then roots[#roots + 1] = newRoot end
   local oldRoot = Workspace:FindFirstChild("GlassBridge")
   if oldRoot then roots[#roots + 1] = oldRoot end
