@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.5.2"
+local SCRIPT_VERSION = "4.5.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8268,7 +8268,11 @@ function ObbyCooldownReader.ParseCards(cards)
         pcall(function() detailText = tostring(detailLabel.Text or "") end)
       end
       local state = ObbyCooldownReader.ParseCard(valueText, detailText)
-      if state then states[data.Region] = state end
+      if state then
+        state.ValueText = valueText
+        state.DetailText = detailText
+        states[data.Region] = state
+      end
     end
   end
   return states
@@ -8307,17 +8311,53 @@ function ObbyCooldownReader.SilentRefresh(panel)
   task.wait(0.9)
   return true
 end
-function ObbyCooldownReader.ReadStates()
+function ObbyCooldownReader.GetAttributeState(region)
+  local cd = player:GetAttribute("ObbyCooldown_" .. region)
+  local limit = player:GetAttribute("ObbyLimitUntil_" .. region)
+  if type(cd) ~= "number" and type(limit) ~= "number" then return nil end
+  local now = Workspace:GetServerTimeNow()
+  local endTime = 0
+  if type(cd) == "number" and cd > endTime then endTime = cd end
+  if type(limit) == "number" and limit > endTime then endTime = limit end
+  if endTime > now then
+    return { Ready = false, Remaining = endTime - now, EndTime = endTime, Source = "attr" }
+  end
+  return { Ready = true, EndTime = endTime, Source = "attr" }
+end
+function ObbyCooldownReader.ReadStates(forceRefresh)
+  local states = {}
+  local missing = {}
+  for _, data in ipairs(obbyMap) do
+    local attrState = ObbyCooldownReader.GetAttributeState(data.Region)
+    if attrState then
+      states[data.Region] = attrState
+    else
+      missing[#missing + 1] = data
+    end
+  end
+  if #missing == 0 then return states end
   local roots = ObbyCooldownReader.GetRoots()
   local panel, cards = ObbyCooldownReader.FindPanelAndCards(roots)
-  if not panel or not cards then return {} end
-  local states = ObbyCooldownReader.ParseCards(cards)
-  if ObbyCooldownReader.HasState(states) then return states end
-  if ObbyCooldownReader.SilentRefresh(panel) then
-    roots = ObbyCooldownReader.GetRoots()
-    panel, cards = ObbyCooldownReader.FindPanelAndCards(roots)
-    states = ObbyCooldownReader.ParseCards(cards)
-    return states
+  local function mergeUi()
+    if not cards then return end
+    local uiStates = ObbyCooldownReader.ParseCards(cards)
+    for _, data in ipairs(missing) do
+      if not states[data.Region] and uiStates[data.Region] then
+        states[data.Region] = uiStates[data.Region]
+      end
+    end
+  end
+  mergeUi()
+  local stillMissing = false
+  for _, data in ipairs(missing) do
+    if not states[data.Region] then stillMissing = true break end
+  end
+  if (forceRefresh or stillMissing) and panel then
+    if ObbyCooldownReader.SilentRefresh(panel) then
+      roots = ObbyCooldownReader.GetRoots()
+      panel, cards = ObbyCooldownReader.FindPanelAndCards(roots)
+      mergeUi()
+    end
   end
   return states
 end
@@ -8335,14 +8375,11 @@ local function claimObbyReward(obbyRegionName)
   if startZone then
     local startPart = startZone:IsA("BasePart") and startZone or startZone:FindFirstChildWhichIsA("BasePart", true)
     if startPart then
-      for _ = 1, 3 do
-        if not IsRunActive() then return end
-        firetouchinterest(hrp, startPart, 0)
-        task.wait(0.1)
-        firetouchinterest(hrp, startPart, 1)
-        task.wait(0.1)
-      end
-      task.wait(0.6)
+      if not IsRunActive() then return end
+      firetouchinterest(hrp, startPart, 0)
+      task.wait(0.12)
+      firetouchinterest(hrp, startPart, 1)
+      task.wait(0.45)
     end
   end
   if not IsRunActive() then return end
@@ -8378,15 +8415,12 @@ local function claimObbyReward(obbyRegionName)
   end
   if not targetPad then return WindUI:Notify({ Title = "提示", Content = "未找到终点版", Duration = 3 }) end
   hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
-  task.wait(0.5)
+  task.wait(0.45)
   if not IsRunActive() then return end
-  for _ = 1, 3 do
-    if not IsRunActive() then return end
-    firetouchinterest(hrp, targetPad, 0)
-    task.wait(0.1)
-    firetouchinterest(hrp, targetPad, 1)
-    task.wait(0.2)
-  end
+  firetouchinterest(hrp, targetPad, 0)
+  task.wait(0.12)
+  firetouchinterest(hrp, targetPad, 1)
+  task.wait(0.35)
 end
 local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
 PointsTab:Button({
@@ -8424,29 +8458,70 @@ PointsTab:Button({
         elseif state.Ready == false then
           skipped[#skipped + 1] = data.Name
         else
-          if not firstClaim then task.wait(1.5) end
+          if not firstClaim then task.wait(1.2) end
           firstClaim = false
+          local pointsBefore = ReadCurrentPoints()
           claimObbyReward(data.Region)
-          firstAttempted[#firstAttempted + 1] = data
+          if not IsRunActive() then return end
+          local confirmed = false
+          local deadline = os.clock() + 1.5
+          while os.clock() < deadline do
+            task.wait(0.15)
+            if not IsRunActive() then return end
+            local nowState = ObbyCooldownReader.GetAttributeState(data.Region)
+            if nowState and nowState.Ready == false then
+              confirmed = true
+              break
+            end
+            local pointsNow = ReadCurrentPoints()
+            if pointsBefore ~= nil and pointsNow ~= nil and pointsNow > pointsBefore then
+              confirmed = true
+              break
+            end
+          end
+          local pointsAfter = ReadCurrentPoints()
+          local gain = nil
+          if pointsBefore ~= nil and pointsAfter ~= nil then gain = pointsAfter - pointsBefore end
+          firstAttempted[#firstAttempted + 1] = {
+            data = data,
+            before = state,
+            confirmed = confirmed,
+            gain = gain
+          }
           claimed[#claimed + 1] = data.Name
         end
       end
       if #firstAttempted > 0 then
-        task.wait(1.5)
+        task.wait(0.8)
         if not IsRunActive() then return end
-        local checkStates = ObbyCooldownReader.ReadStates()
+        local checkStates = ObbyCooldownReader.ReadStates(true)
         local retryList = {}
-        for _, data in ipairs(firstAttempted) do
-          local state = checkStates[data.Region]
-          if state and state.Ready == true then
-            retryList[#retryList + 1] = data
+        for _, item in ipairs(firstAttempted) do
+          if not item.confirmed then
+            local data = item.data
+            local before = item.before
+            local nowState = checkStates[data.Region]
+            local stillReady = nowState and nowState.Ready == true
+            local gained = item.gain ~= nil and item.gain > 0
+            local endAdvanced = false
+            if nowState and before and type(nowState.EndTime) == "number" and type(before.EndTime) == "number" then
+              if nowState.EndTime > before.EndTime + 0.5 then endAdvanced = true end
+            end
+            local textChanged = false
+            if nowState and before then
+              if nowState.ValueText ~= nil and before.ValueText ~= nil and nowState.ValueText ~= before.ValueText then textChanged = true end
+              if nowState.DetailText ~= nil and before.DetailText ~= nil and nowState.DetailText ~= before.DetailText then textChanged = true end
+            end
+            if stillReady and not gained and not endAdvanced and not textChanged then
+              retryList[#retryList + 1] = data
+            end
           end
         end
         if #retryList > 0 then
           local firstRetry = true
           for _, data in ipairs(retryList) do
             if not IsRunActive() then return end
-            if not firstRetry then task.wait(1.5) end
+            if not firstRetry then task.wait(1.2) end
             firstRetry = false
             claimObbyReward(data.Region)
           end
