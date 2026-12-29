@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.5.8"
+local SCRIPT_VERSION = "4.5.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2620,90 +2620,13 @@ local function PianoLurkerIsVisible(d)
   end
   return true
 end
-local function PianoLurkerNameMatch(name, text)
-  local function hit(raw)
-    if type(raw) ~= "string" or raw == "" then return false end
-    local s = string.lower(raw):gsub("%s+", "")
-    if string.find(s, "shiftlock", 1, true) then return true end
-    if string.find(s, "shift_lock", 1, true) or string.find(s, "shift-lock", 1, true) then return true end
-    if string.find(s, "移位锁", 1, true) or string.find(s, "锁定视角", 1, true) then return true end
-    if string.find(s, "shift", 1, true) and string.find(s, "lock", 1, true) then return true end
-    return false
-  end
-  return hit(name) or hit(text)
-end
 local function PianoLurkerFindNative()
-  local roots = {}
-  local function addRoot(r)
-    if r and not table.find(roots, r) then roots[#roots + 1] = r end
-  end
-  pcall(function() addRoot(player:FindFirstChild("PlayerGui")) end)
-  pcall(function() addRoot(game:GetService("CoreGui")) end)
-  pcall(function() addRoot(PianoLurkerUIParent()) end)
-  local screen = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-  local best, bestScore = nil, 0
-  for _, root in ipairs(roots) do
-    local ok, desc = pcall(function() return root:GetDescendants() end)
-    if ok and type(desc) == "table" then
-      for _, d in ipairs(desc) do
-        local isGui = false
-        pcall(function() isGui = d:IsA("GuiObject") end)
-        if isGui then
-          local nameHit = PianoLurkerNameMatch(d.Name, "")
-          local txt = ""
-          if d:IsA("TextLabel") or d:IsA("TextButton") then
-            pcall(function()
-              local t = d.Text
-              if type(t) == "string" then txt = t end
-            end)
-          end
-          local textHit = PianoLurkerNameMatch("", txt)
-          if (nameHit or textHit) and PianoLurkerIsVisible(d) then
-            local marked = false
-            local q = d
-            while q do
-              if q:IsA("ScreenGui") then
-                local m = false
-                pcall(function() m = q:GetAttribute(MARK_KEY) == MARK_VAL end)
-                if m then marked = true break end
-              end
-              q = q.Parent
-            end
-            if not marked then
-              local pos, size = nil, nil
-              pcall(function() pos, size = d.AbsolutePosition, d.AbsoluteSize end)
-              if pos and size and size.X >= 14 and size.Y >= 14 and size.X <= 240 and size.Y <= 240 then
-                if pos.X + size.X >= -20 and pos.Y + size.Y >= -20 and pos.X <= screen.X + 20 and pos.Y <= screen.Y + 20 then
-                  local score = 100 + (nameHit and 60 or 0) + (textHit and 40 or 0)
-                  if d:IsA("GuiButton") then score = score + 35 end
-                  if size.X >= 24 and size.Y >= 24 then score = score + 10 end
-                  if score > bestScore then
-                    local pick = d
-                    if not pick:IsA("GuiButton") then
-                      local pq = pick.Parent
-                      while pq and pq:IsA("GuiObject") do
-                        if pq:IsA("GuiButton") then pick = pq break end
-                        pq = pq.Parent
-                      end
-                    end
-                    if pick ~= d then
-                      local bp, bs = nil, nil
-                      pcall(function() bp, bs = pick.AbsolutePosition, pick.AbsoluteSize end)
-                      if not (bp and bs and bs.X >= 14 and bs.Y >= 14 and bs.X <= 240 and bs.Y <= 240) then
-                        pick = d
-                      end
-                    end
-                    best, bestScore = pick, score
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-  end
-  return best
+  local target
+  pcall(function()
+    target = game:GetService("Players").LocalPlayer.PlayerGui.HUD.ShiftLock.ShiftLockButton
+  end)
+  if target and target.Parent then return target end
+  return nil
 end
 local function PianoLurkerSetOverlay(native, pos, size)
   local btn = pianoLurkerExitBtn
@@ -2781,7 +2704,7 @@ local function PianoLurkerEnsureOverlay()
   hint.Size = UDim2.new(0, 280, 0, 28)
   hint.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
   hint.BackgroundTransparency = 0.28
-  hint.Text = "点右上角透明区域或右下“锁”停止"
+  hint.Text = "点移位锁按钮或右下“停止”结束"
   hint.Font = Enum.Font.GothamMedium
   hint.TextSize = 12
   hint.TextColor3 = Color3.fromRGB(235, 238, 248)
@@ -6772,7 +6695,7 @@ end
     lurkerDesc.Position = UDim2.new(0, 16, 0, 240)
     lurkerDesc.Size = UDim2.new(1, -32, 0, 100)
     lurkerDesc.BackgroundTransparency = 1
-    lurkerDesc.Text = "选好歌曲并开始后，先隐藏脚本界面，等待 5 秒再弹奏。\n弹奏中可点右下角红色“停止”，也可点游戏自带移位锁；打开游戏设置时会放行设置操作，关闭后继续屏蔽误触。\n弹奏期间会自动切回角色视角，结束或离开钢琴后恢复原视角。"
+    lurkerDesc.Text = "选好歌曲并开始后，先隐藏脚本界面，等待 5 秒再弹奏。\n弹奏中可点右下角红色“停止”；隐藏小按钮固定使用 game:GetService(\"Players\").LocalPlayer.PlayerGui.HUD.ShiftLock.ShiftLockButton，不自动查找、隐藏或替换移位锁。\n打开游戏设置时会放行设置操作，关闭后继续屏蔽误触。\n弹奏期间会自动切回角色视角，结束或离开钢琴后恢复原视角。"
     lurkerDesc.Font = Enum.Font.Gotham
     lurkerDesc.TextSize = 11
     lurkerDesc.TextColor3 = Color3.fromRGB(154, 166, 190)
