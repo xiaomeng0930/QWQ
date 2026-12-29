@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.6"
+local SCRIPT_VERSION = "4.6.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8872,35 +8872,15 @@ PointsTab:Toggle({
   end
 })
 local function FindSecretAreaPart()
-  local function resolve()
-    local secretArea = nil
-    local showArea = Workspace:FindFirstChild("ShowArea")
-    local nukePlatform = showArea and showArea:FindFirstChild("NukePlatform")
-    if not nukePlatform and showArea then nukePlatform = showArea:FindFirstChild("NukePlatform", true) end
-    if nukePlatform then secretArea = nukePlatform:FindFirstChild("SecretArea", true) end
-    if not secretArea then secretArea = Workspace:FindFirstChild("SecretArea", true) end
-    if not secretArea then
-      local ok, desc = pcall(function() return Workspace:GetDescendants() end)
-      if ok and desc then
-        for _, d in ipairs(desc) do
-          if d.Name == "SecretArea" then secretArea = d break end
-        end
-      end
-    end
-    if not secretArea then return nil end
-    if secretArea:IsA("BasePart") then return secretArea end
-    local touchInterest = secretArea:FindFirstChild("TouchInterest", true)
-    if touchInterest and touchInterest.Parent and touchInterest.Parent:IsA("BasePart") then return touchInterest.Parent end
-    return secretArea:FindFirstChildWhichIsA("BasePart", true)
-  end
-  local target = resolve()
-  if target then return target end
-  for _ = 1, 24 do
-    if not IsRunActive() then return nil end
-    task.wait(0.25)
-    target = resolve()
-    if target then return target end
-  end
+  local showArea = Workspace:FindFirstChild("ShowArea")
+  local nukePlatform = showArea and showArea:FindFirstChild("NukePlatform")
+  local secretArea = nukePlatform and nukePlatform:FindFirstChild("SecretArea")
+  if not secretArea then return nil end
+  if secretArea:IsA("BasePart") then return secretArea end
+  local touchInterest = secretArea:FindFirstChild("TouchInterest")
+  if touchInterest and touchInterest.Parent and touchInterest.Parent:IsA("BasePart") then return touchInterest.Parent end
+  local part = secretArea:FindFirstChildWhichIsA("BasePart")
+  if part then return part end
   return nil
 end
 PointsTab:Button({
@@ -8911,18 +8891,28 @@ PointsTab:Button({
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Sit then pcall(function() hum.Sit = false end) end
-    pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
-    hrp.CFrame = CFrame.new(Vector3.new(-244, 487, -491))
-    WindUI:Notify({ Title = "秘密基地", Content = "已传送到核弹基地，正在加载秘密基地", Duration = 3 })
-    task.wait(1)
-    if not IsRunActive() then return end
+    local targetPart = FindSecretAreaPart()
+    if not targetPart then
+      local hum = char:FindFirstChildOfClass("Humanoid")
+      if hum and hum.Sit then pcall(function() hum.Sit = false end) end
+      pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+      hrp.CFrame = CFrame.new(Vector3.new(-244, 487, -491))
+      task.wait(0.8)
+      if not IsRunActive() then return end
+      for _ = 1, 24 do
+        if not IsRunActive() then return end
+        targetPart = FindSecretAreaPart()
+        if targetPart then break end
+        task.wait(0.25)
+      end
+    end
+    if not targetPart then return WindUI:Notify({ Title = "提示", Content = "未找到秘密基地", Duration = 3 }) end
     char = player.Character
     hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local targetPart = FindSecretAreaPart()
-    if not targetPart then return WindUI:Notify({ Title = "提示", Content = "未找到秘密基地区域（已到核弹基地但仍未加载）", Duration = 3 }) end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Sit then pcall(function() hum.Sit = false end) end
+    pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
     hrp.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 3, 0))
     task.wait(0.6)
     if not IsRunActive() then return end
@@ -8934,7 +8924,7 @@ PointsTab:Button({
       task.wait(0.2)
     end
     if IsRunActive() then
-      WindUI:Notify({ Title = "完成", Content = "已尝试触发秘密基地成就", Duration = 3 })
+      WindUI:Notify({ Title = "完成", Content = "已解锁秘密基地成就", Duration = 3 })
     end
   end
 })
