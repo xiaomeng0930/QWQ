@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.4"
+local SCRIPT_VERSION = "4.3.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4253,46 +4253,13 @@ end
     local vs = cam and cam.ViewportSize or Vector2.new(800, 500)
     local vw, vh = vs.X, vs.Y
     local top = FindTopbarGui()
-    if top then
-      local okT, tdesc = pcall(function() return top:GetDescendants() end)
-      if okT and type(tdesc) == "table" then
-        for _, v in ipairs(tdesc) do
-          if (v:IsA("GuiButton") or IsVisualBarrier(v)) and ButtonOverlapsMini(v, mbPos, mbR, mbB, vw, vh) then
-            return true
-          end
-        end
+    if not top then return false end
+    local okT, tdesc = pcall(function() return top:GetDescendants() end)
+    if not okT or type(tdesc) ~= "table" then return false end
+    for _, v in ipairs(tdesc) do
+      if v:IsA("GuiButton") or IsVisualBarrier(v) then
+        if ButtonOverlapsMini(v, mbPos, mbR, mbB, vw, vh) then return true end
       end
-    end
-    local roots = {}
-    local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChild("PlayerGui")
-    if pg then roots[#roots + 1] = pg end
-    pcall(function()
-      local cg = game:GetService("CoreGui")
-      if cg then roots[#roots + 1] = cg end
-    end)
-    local visited, count = {}, 0
-    local function Scan(node, depth)
-      if not node or count >= 1500 or depth > 28 then return false end
-      if node == top then return false end
-      if node == gui or node == miniGui or node == confirmGui then return false end
-      if node:IsA("GuiObject") and not node.Visible then return false end
-      if node:IsA("LayerCollector") and not node.Enabled then return false end
-      if visited[node] then return false end
-      visited[node] = true
-      count = count + 1
-      if IsVisualBarrier(node) then
-        if ButtonOverlapsMini(node, mbPos, mbR, mbB, vw, vh) then return true end
-      end
-      local ok, kids = pcall(function() return node:GetChildren() end)
-      if ok and type(kids) == "table" then
-        for i = 1, #kids do
-          if Scan(kids[i], depth + 1) then return true end
-        end
-      end
-      return false
-    end
-    for i = 1, #roots do
-      if Scan(roots[i], 0) then return true end
     end
     return false
   end
@@ -6010,7 +5977,7 @@ end
       if closedUI then return end
       if miniGui then
         local now = os.clock()
-        if now - lastTopbarCheck > 0.12 then
+        if now - lastTopbarCheck > 0.08 then
           lastTopbarCheck = now
           topbarCovered = TopbarCoversMini()
         end
