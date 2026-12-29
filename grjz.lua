@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.0"
+local SCRIPT_VERSION = "4.8.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10035,13 +10035,13 @@ MinigameTab:Toggle({
       end
       local target = 0
       if not practice then
-        local myStoneCount = 0
+        local totalStoneCount = 0
         for i = 1, 225 do
-          if (tonumber(cur.Board[i]) or 0) == side then
-            myStoneCount = myStoneCount + 1
+          if (tonumber(cur.Board[i]) or 0) ~= 0 then
+            totalStoneCount = totalStoneCount + 1
           end
         end
-        if myStoneCount == 0 then
+        if totalStoneCount == 0 then
           local openingPace = math.random()
           if openingPace < 0.3 then
             target = 0.05 + math.random() * 0.15
@@ -10052,18 +10052,20 @@ MinigameTab:Toggle({
           else
             target = 3.0 + math.random() * 1.5
           end
+        elseif reason == "opening" then
+          target = 3.2 + math.random() * 2.2
         elseif reason == "block" or reason == "doubleBlock" then
-          target = 1.15 + math.random() * 0.85
+          target = 2.2 + math.random() * 1.2
         elseif reason == "win" then
-          target = 1.8 + math.random() * 1.1
+          target = 2.4 + math.random() * 1.2
         else
           local pace = math.random()
           if pace < 0.14 then
-            target = 2.1 + math.random() * 0.9
+            target = 2.4 + math.random() * 0.9
           elseif pace < 0.86 then
-            target = 3.1 + math.random() * 2.4
+            target = 3.3 + math.random() * 2.5
           else
-            target = 5.8 + math.random() * 2.4
+            target = 6.0 + math.random() * 2.5
           end
           if moveCount >= 6 and moveCount <= 32 then
             target = target + 0.4 + math.random() * 0.8
