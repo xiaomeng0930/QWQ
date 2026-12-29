@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.8"
+local SCRIPT_VERSION = "4.3.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2743,7 +2743,7 @@ local OpenPianoLibrary = (function()
   local UIS = UserInputService
   local CacheDir = Folder .. "/piano_cache"
   local LibraryFile = Folder .. "/piano_library.json"
-  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true, other = true }
+  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true, other = true, short = true }
   local metaCache = {}
   local function EventsDuration(events)
     if type(events) ~= "table" or #events == 0 then return 0 end
@@ -3310,7 +3310,7 @@ if f.other and excludeState.other then return false end
 return true
 end
 local function AllFiltersOff()
-return not excludeState.ckey and not excludeState.easy and not excludeState.transpose and not excludeState.adapt and not excludeState.other
+return not excludeState.ckey and not excludeState.easy and not excludeState.transpose and not excludeState.adapt and not excludeState.other and not excludeState.short
 end
 local function CCScore(t)
 local s = 0
@@ -3354,15 +3354,7 @@ out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, titl
 end
 end
 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
@@ -3390,15 +3382,7 @@ if #out >= 20 then break end
 end
 end
 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 return out, nil, rawCount
 end
 local function SearchMW(q)
@@ -3419,15 +3403,7 @@ if #out >= 20 then break end
 end
 end
 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 return out, nil, rawCount
 end
 local function SearchMP(q)
@@ -3457,15 +3433,7 @@ end
 end
 end
 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
@@ -3507,15 +3475,7 @@ end
 end
 end
 if #out == 0 and rawCount == 0 and lastErr then return {}, lastErr, 0 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
@@ -3544,15 +3504,7 @@ out[#out + 1] = { code = "MC-" .. id, src = "MidiCities", kind = "mc", id = id, 
 end
 end
 end
-if AllFiltersOff() then
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-else
-table.sort(out, function(a, b)
-if a.clean ~= b.clean then return a.clean end
-if a.score ~= b.score then return a.score > b.score end
-return a.ord < b.ord
-end)
-end
 while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
@@ -3672,7 +3624,7 @@ end
     end
     local last = events[#events]
     local dur = last and (last[1] + last[2]) or 0
-    if #events < 40 or dur < 15 then
+    if excludeState.short and (#events < 40 or dur < 15) then
       return nil, "SHORT|" .. tostring(#events) .. "|" .. tostring(math.floor(dur))
     end
     return events, info
@@ -3717,6 +3669,10 @@ end
         if not fromCache then CachePut(cacheName, jsonText) end
         return checked, reason
       end
+      if tostring(reason or ""):match("^SHORT|") then
+        if not fromCache then CachePut(cacheName, jsonText) end
+        return nil, reason
+      end
       if fromCache and type(delfile) == "function" then pcall(delfile, CacheDir .. "/" .. cacheName) end
       return nil, reason
     elseif r.kind == "bm" or r.kind == "mw" or r.kind == "mp" or r.kind == "mf" or r.kind == "mc" then
@@ -3744,6 +3700,10 @@ end
       if type(checked) == "table" then
         if not fromCache then CachePut(cacheName, bytes) end
         return checked, reason
+      end
+      if tostring(reason or ""):match("^SHORT|") then
+        if not fromCache then CachePut(cacheName, bytes) end
+        return nil, reason
       end
       if fromCache and type(delfile) == "function" then pcall(delfile, CacheDir .. "/" .. cacheName) end
       return nil, reason
@@ -4325,7 +4285,10 @@ end
   local searchSeq = 0
   local searching = false
   local searchDone = false
+  local refiltering = false
   local searchMsg = ""
+  local lastGroups = nil
+  local searchCache = {}
   local searchPhTitle, searchPhSub = nil, nil
   local metaQueue, metaQueued, metaWorking = {}, {}, false
   local working = false
@@ -4727,6 +4690,9 @@ end
     if searching then
       searchPhTitle.Text = "搜索中..."
       searchPhSub.Text = searchMsg ~= "" and searchMsg or "正在检索多个曲谱来源，请稍候"
+    elseif refiltering then
+      searchPhTitle.Text = "正在刷新排除项..."
+      searchPhSub.Text = searchMsg ~= "" and searchMsg or "使用已缓存候选重新筛选，不重新搜索"
     elseif searchDone then
       searchPhTitle.Text = "没有找到可弹奏的曲目"
       searchPhSub.Text = searchMsg ~= "" and searchMsg or "换个关键词，或调整上方排除条件再试"
@@ -4963,15 +4929,121 @@ end
     if selected and selected.code == code then selected = nil end
     if activeTab == "result" then RenderList() end
   end
+  local function BuildCandidates(groups)
+    local cands = {}
+    local assigned = {}
+    if AllFiltersOff() then
+      local ordered = {}
+      for g = 1, #groups do
+        local copy = {}
+        for i = 1, #groups[g] do copy[i] = groups[g][i] end
+        table.sort(copy, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+        ordered[g] = copy
+      end
+      local added, round = 0, 1
+      while added < 36 do
+        local any = false
+        for g = 1, #ordered do
+          local x = ordered[g][round]
+          if x then
+            if PassesFilter(x) then
+              cands[#cands + 1] = x
+              assigned[x] = true
+              added = added + 1
+            end
+            any = true
+            if added >= 36 then break end
+          end
+        end
+        if not any then break end
+        round = round + 1
+      end
+    else
+      local cleanGroups = {}
+      for g = 1, #groups do
+        local cg = {}
+        local src = groups[g]
+        for i = 1, #src do
+          local x = src[i]
+          if x.clean then cg[#cg + 1] = x end
+        end
+        if #cg > 1 then
+          table.sort(cg, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return (a.ord or 0) < (b.ord or 0)
+          end)
+        end
+        cleanGroups[g] = cg
+      end
+      local added, round = 0, 1
+      while added < 14 do
+        local any = false
+        for g = 1, #cleanGroups do
+          local x = cleanGroups[g][round]
+          if x then
+            cands[#cands + 1] = x
+            assigned[x] = true
+            added = added + 1
+            any = true
+            if added >= 14 then break end
+          end
+        end
+        if not any then break end
+        round = round + 1
+      end
+      for _, key in ipairs({ "easy", "transpose", "adapt", "ckey", "other" }) do
+        local listed, taken = {}, 0
+        for r = 1, 20 do
+          for g = 1, #groups do
+            local x = groups[g][r]
+            if x and x.flags and x.flags[key] and PassesFilter(x) and not assigned[x] then
+              listed[#listed + 1] = x
+            end
+          end
+        end
+        for i = 1, #listed do
+          if taken >= 2 then break end
+          local x = listed[i]
+          if not assigned[x] then
+            assigned[x] = true
+            cands[#cands + 1] = x
+            taken = taken + 1
+          end
+        end
+      end
+    end
+    return cands
+  end
+  local function RecordResult(r, ok, events, info)
+    if ok and type(events) == "table" and #events > 0 then
+      local d = EventsDuration(events)
+      local up = (type(info) == "table" and type(info.uploader) == "string" and info.uploader ~= "") and info.uploader or nil
+      if d > 0 then r.duration = d end
+      if up then r.uploader = up end
+      local dm = metaCache[r.code] or {}
+      if d > 0 then dm.duration = d end
+      if up then dm.uploader = up end
+      if dm.duration or dm.uploader then metaCache[r.code] = dm end
+      searchCache[r.code] = { ok = true, notes = #events, duration = d, uploader = up }
+      return true
+    end
+    local reasonText = ok and tostring(info or "") or tostring(events or "")
+    local code = reasonText:match("^(%u+)|") or ""
+    searchCache[r.code] = { ok = false, code = code, msg = reasonText }
+    return false, reasonText, code
+  end
   local function DoSearch()
     local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
     if q == "" then setStatus("先输入歌名、拼音或首字母"); return end
     searchSeq = searchSeq + 1
     local seq = searchSeq
     searching = true
+    refiltering = false
     searchDone = false
     searchMsg = "正在搜索：虫虫钢琴..."
     cancelLoad = true
+    lastGroups = nil
+    searchCache = {}
     results = {}
     resultSeen = {}
     selected = nil
@@ -5008,82 +5080,8 @@ end
       local mf, e6 = SearchMF(q)
       if not Alive() then return end
       local groups = { cc, bm, mw, mc, mp, mf }
-      local cands = {}
-      local assigned = {}
-      if AllFiltersOff() then
-        local ordered = {}
-        for g = 1, #groups do
-          local copy = {}
-          for i = 1, #groups[g] do copy[i] = groups[g][i] end
-          table.sort(copy, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-          ordered[g] = copy
-        end
-        local added, round = 0, 1
-        while added < 36 do
-          local any = false
-          for g = 1, #ordered do
-            local x = ordered[g][round]
-            if x then
-              if PassesFilter(x) then
-                cands[#cands + 1] = x
-                assigned[x] = true
-                added = added + 1
-              end
-              any = true
-              if added >= 36 then break end
-            end
-          end
-          if not any then break end
-          round = round + 1
-        end
-      else
-        local cleanGroups = {}
-        for g = 1, #groups do
-          local cg = {}
-          local src = groups[g]
-          for i = 1, #src do
-            local x = src[i]
-            if x.clean then cg[#cg + 1] = x end
-          end
-          cleanGroups[g] = cg
-        end
-        local added, round = 0, 1
-        while added < 14 do
-          local any = false
-          for g = 1, #cleanGroups do
-            local x = cleanGroups[g][round]
-            if x then
-              cands[#cands + 1] = x
-              assigned[x] = true
-              added = added + 1
-              any = true
-              if added >= 14 then break end
-            end
-          end
-          if not any then break end
-          round = round + 1
-        end
-        for _, key in ipairs({ "easy", "transpose", "adapt", "ckey", "other" }) do
-          local listed, taken = {}, 0
-          for r = 1, 20 do
-            for g = 1, #groups do
-              local x = groups[g][r]
-              if x and x.flags and x.flags[key] and PassesFilter(x) and not assigned[x] then
-                listed[#listed + 1] = x
-              end
-            end
-          end
-          for i = 1, #listed do
-            if taken >= 2 then break end
-            local x = listed[i]
-            if not assigned[x] then
-              assigned[x] = true
-              cands[#cands + 1] = x
-              taken = taken + 1
-            end
-          end
-        end
-      end
+      lastGroups = groups
+      local cands = BuildCandidates(groups)
       local total = #cands
       local maxTry = total
       local checked, rejected, failed = 0, 0, 0
@@ -5100,19 +5098,10 @@ end
         checked = checked + 1
         local ok, events, info = pcall(LoadRecord, r)
         if not Alive() then return end
-        if ok and type(events) == "table" and #events > 0 then
-          local d = EventsDuration(events)
-          local up = (type(info) == "table" and type(info.uploader) == "string" and info.uploader ~= "") and info.uploader or nil
-          if d > 0 then r.duration = d end
-          if up then r.uploader = up end
-          local dm = metaCache[r.code] or {}
-          if d > 0 then dm.duration = d end
-          if up then dm.uploader = up end
-          if dm.duration or dm.uploader then metaCache[r.code] = dm end
+        local playable, reasonText, code = RecordResult(r, ok, events, info)
+        if playable then
           AddResults({ r })
         else
-          local reasonText = ok and tostring(info or "") or tostring(events or "")
-          local code = reasonText:match("^(%u+)|")
           if code == "RANGE" or code == "SHORT" then
             rejected = rejected + 1
           else
@@ -5153,6 +5142,83 @@ end
       SaveData()
       if working then return end
       setStatus(finalMsg)
+    end))
+  end
+  local function RefilterFromCache()
+    if not lastGroups then return end
+    searchSeq = searchSeq + 1
+    local seq = searchSeq
+    searching = false
+    refiltering = true
+    searchDone = false
+    searchMsg = "按当前排除项刷新结果..."
+    results = {}
+    resultSeen = {}
+    local cands = BuildCandidates(lastGroups)
+    local pending = {}
+    local function AddCached(r, e)
+      local d = tonumber(e.duration) or 0
+      local up = e.uploader
+      if d > 0 then r.duration = d end
+      if type(up) == "string" and up ~= "" then r.uploader = up end
+      resultSeen[r.code] = true
+      results[#results + 1] = r
+    end
+    for i = 1, #cands do
+      if #results >= 8 then break end
+      local r = cands[i]
+      local e = searchCache[r.code]
+      if e then
+        if e.ok then
+          local shortSong = (tonumber(e.notes) or 0) < 40 or (tonumber(e.duration) or 0) < 15
+          if not (excludeState.short and shortSong) then AddCached(r, e) end
+        elseif e.code == "SHORT" and not excludeState.short then
+          pending[#pending + 1] = r
+        end
+      else
+        pending[#pending + 1] = r
+      end
+    end
+    local needWork = #results < 8 and #pending > 0
+    if not needWork then
+      refiltering = false
+      searchDone = true
+      searchMsg = #results > 0 and ("排除项已生效 · 可弹 " .. #results .. " 首") or "当前排除项下没有可弹结果\n取消部分排除项试试"
+    end
+    if activeTab == "result" then RenderList() end
+    if not needWork then
+      setStatus(searchMsg)
+      return
+    end
+    searchMsg = "按当前排除项校验候选\n已通过 " .. #results .. " 首，正在补全..."
+    if activeTab == "result" then RefreshSearchPlaceholder() end
+    setStatus("排除项已生效，正在补全候选\n已通过 " .. #results .. " 首")
+    task.spawn(Guard("RefilterThread", function()
+      local function Alive()
+        return seq == searchSeq and not closedUI and IsRunActive()
+      end
+      for i = 1, #pending do
+        if #results >= 8 then break end
+        if not Alive() then return end
+        local r = pending[i]
+        if not resultSeen[r.code] then
+          local ok, events, info = pcall(LoadRecord, r)
+          if not Alive() then return end
+          if RecordResult(r, ok, events, info) then AddResults({ r }) end
+          if #results < 8 then
+            local pMsg = "按当前排除项校验 " .. i .. "/" .. #pending .. "\n已通过 " .. #results .. " 首"
+            searchMsg = pMsg
+            if activeTab == "result" and #results == 0 then RefreshSearchPlaceholder() end
+            setStatus("正在按新排除项补全\n已通过 " .. #results .. " 首")
+          end
+        end
+      end
+      if not Alive() then return end
+      refiltering = false
+      searchDone = true
+      searchMsg = #results > 0 and ("排除项已生效 · 可弹 " .. #results .. " 首") or "当前排除项下没有可弹结果\n取消部分排除项试试"
+      if activeTab == "result" then RenderList() end
+      setStatus(searchMsg)
     end))
   end
   local function PlayRecord(rec, events)
@@ -5717,6 +5783,7 @@ end
       { "transpose", "移调版" },
       { "adapt", "改编版" },
       { "other", "其他类型" },
+      { "short", "过短" },
     }
     local filterChips = {}
     local function UpdateFilterUI()
@@ -5736,8 +5803,8 @@ end
     for i = 1, #filterDefs do
       local key, label = filterDefs[i][1], filterDefs[i][2]
       local item = Instance.new("TextButton")
-      item.Position = UDim2.new(0, 30 + (i - 1) * 91, 0, 0)
-      item.Size = UDim2.new(0, 88, 1, 0)
+      item.Position = UDim2.new(0, 30 + (i - 1) * 76, 0, 0)
+      item.Size = UDim2.new(0, 74, 1, 0)
       item.BackgroundTransparency = 1
       item.BorderSizePixel = 0
       item.Text = ""
@@ -5778,8 +5845,11 @@ end
         excludeState[key] = not excludeState[key]
         UpdateFilterUI()
         SaveData()
-        local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
-        if activeTab == "result" and q ~= "" then DoSearch() end
+        if lastGroups then
+          RefilterFromCache()
+        elseif activeTab == "result" then
+          setStatus("排除项已更新\n输入歌名后点「搜索」")
+        end
       end))
     end
     UpdateFilterUI()
@@ -6029,6 +6099,7 @@ end
       cancelLoad = true
       searchSeq = searchSeq + 1
       searching = false
+      refiltering = false
       loadingRec = nil
       StopPiano()
       ClearPlaying()
