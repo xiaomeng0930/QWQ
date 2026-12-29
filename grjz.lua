@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.25"
+local SCRIPT_VERSION = "4.2.26"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -3992,14 +3992,25 @@ end
     local mbPos, mbSize = miniBar.AbsolutePosition, miniBar.AbsoluteSize
     if mbSize.X < 4 or mbSize.Y < 4 then return false end
     local mbR, mbB = mbPos.X + mbSize.X, mbPos.Y + mbSize.Y
+    local cam = Workspace.CurrentCamera
+    local vs = cam and cam.ViewportSize or Vector2.new(800, 500)
+    local vw, vh = vs.X, vs.Y
     local ok, desc = pcall(function() return topbarGui:GetDescendants() end)
     if not ok or type(desc) ~= "table" then return false end
     for _, v in ipairs(desc) do
       if v:IsA("GuiButton") and v.Visible then
         local okc, inside, x1, y1, x2, y2 = pcall(function()
+          local shown = true
+          local up = v
+          while up and up ~= topbarGui do
+            if up:IsA("GuiObject") and not up.Visible then shown = false; break end
+            if up:IsA("LayerCollector") and not up.Enabled then shown = false; break end
+            up = up.Parent
+          end
+          if not shown then return false end
           local p, sz = v.AbsolutePosition, v.AbsoluteSize
           local ax1, ay1, ax2, ay2 = p.X, p.Y, p.X + sz.X, p.Y + sz.Y
-          local up = v.Parent
+          up = v.Parent
           while up and up:IsA("GuiObject") do
             if up.ClipsDescendants then
               local pp, ps = up.AbsolutePosition, up.AbsoluteSize
@@ -4011,6 +4022,7 @@ end
             end
             up = up.Parent
           end
+          if ax2 <= 0 or ay2 <= 0 or ax1 >= vw or ay1 >= vh then return false end
           return true, ax1, ay1, ax2, ay2
         end)
         if okc and inside and x2 - x1 > 4 and y2 - y1 > 4 and x1 < mbR - 4 and x2 > mbPos.X + 4 and y1 < mbB - 4 and y2 > mbPos.Y + 4 then
@@ -4873,6 +4885,17 @@ end
     local seq = collapseSeq
     if collapseTween then pcall(function() collapseTween:Cancel() end); collapseTween = nil end
     if miniOpenBtn then miniOpenBtn.Text = want and "+" or "-" end
+    if want and miniBaseEnabled and miniGui then
+      lastTopbarCheck = 0
+      topbarCovered = TopbarCoversMini()
+      if not topbarCovered then miniGui.Enabled = true end
+      task.delay(0.12, function()
+        if closedUI or not miniBaseEnabled or not miniGui then return end
+        lastTopbarCheck = 0
+        topbarCovered = TopbarCoversMini()
+        miniGui.Enabled = not topbarCovered
+      end)
+    end
     if not want then
       panel.Visible = true
       panel.Position = UDim2.new(0.5, 0, 0.5, 0)
