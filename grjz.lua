@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.9"
+local SCRIPT_VERSION = "4.5.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8817,7 +8817,6 @@ local function colorLobbyGlass(part)
   if not part or not part:IsA("BasePart") or not part.Parent then return end
   local props = lobbyGlassProps[part]
   if not props then
-    if part.Transparency >= 0.9 or not part.CanCollide then return end
     props = {
       Color = part.Color,
       Material = part.Material,
@@ -8825,21 +8824,19 @@ local function colorLobbyGlass(part)
     }
     lobbyGlassProps[part] = props
   end
-  if part.Transparency >= 0.9 or not part.CanCollide then
-    restoreLobbyGlass(part, true)
-    return
-  end
   local safe = part:GetAttribute("Safe")
+  local broken = part:GetAttribute("Broken") == true or part.Transparency >= 0.9 or not part.CanCollide
   if safe == true then
     part.Color = Color3.fromRGB(40, 255, 100)
-  elseif safe == false then
+    part.Material = Enum.Material.Neon
+    part.Transparency = broken and 0.78 or 0.2
+  elseif safe == false and not broken then
     part.Color = Color3.fromRGB(255, 55, 55)
+    part.Material = Enum.Material.Neon
+    part.Transparency = 0.2
   else
     restoreLobbyGlass(part, true)
-    return
   end
-  part.Material = Enum.Material.Neon
-  part.Transparency = 0.2
 end
 local function CollectLobbyGlass()
   local parts = {}
