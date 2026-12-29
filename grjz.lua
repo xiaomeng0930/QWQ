@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.5.9"
+local SCRIPT_VERSION = "4.6.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2413,8 +2413,15 @@ end
 local pianoLurkerSaved = {}
 local pianoLurkerExitGui = nil
 local pianoLurkerExitBtn = nil
+local pianoLurkerFakeClone = nil
 local pianoLurkerNative = nil
+local pianoLurkerNativeActive = nil
 local pianoLurkerNextFind = 0
+local pianoLurkerNextUpdate = 0
+local pianoLurkerNextAreaScan = 0
+local pianoLurkerKeyArea = nil
+local pianoLurkerBlockerGui = nil
+local pianoLurkerBlocker = nil
 local pianoLurkerStopRequested = false
 local pianoLurkerModalOpen = false
 local pianoLurkerHint = nil
@@ -2422,21 +2429,12 @@ local pianoLurkerStopBtn = nil
 local pianoLurkerStopGui = nil
 local pianoLurkerModalUntil = 0
 local pianoLurkerLastModalCheck = 0
+local pianoLurkerMenuConn = nil
+local pianoLurkerMenuClosedConn = nil
 local pianoLurkerCameraLocked = false
 local pianoLurkerSavedCamera = nil
 local pianoLurkerInputBlocked = false
-local pianoLurkerBlockedConnections = {}
-local pianoLurkerBlockedEvents = {
-  "InputBegan",
-  "InputEnded",
-  "MouseButton1Down",
-  "MouseButton1Up",
-  "MouseButton2Down",
-  "MouseButton2Up",
-  "TouchStarted",
-  "TouchEnded",
-  "TouchMoved",
-}
+local PianoLurkerIsVisible
 local function PianoLurkerUIParent()
   local parent = game:GetService("CoreGui")
   if type(gethui) == "function" then
@@ -2514,96 +2512,46 @@ local function PianoLurkerRestoreHud()
   pianoLurkerSaved = {}
   pianoLurkerHidden = false
 end
+local function PianoLurkerEnsureMenuListener()
+  if pianoLurkerMenuConn then return end
+  pcall(function()
+    local guiService = game:GetService("GuiService")
+    pianoLurkerMenuConn = guiService.MenuOpened:Connect(function()
+      pianoLurkerModalUntil = os.clock() + 3600
+    end)
+    pianoLurkerMenuClosedConn = guiService.MenuClosed:Connect(function()
+      pianoLurkerModalUntil = 0
+    end)
+  end)
+end
 local function PianoLurkerIsModalOpen()
   local now = os.clock()
   if now < pianoLurkerModalUntil then return true end
-  if now - pianoLurkerLastModalCheck < 0.05 then return pianoLurkerModalOpen end
+  if now - pianoLurkerLastModalCheck < 0.2 then return pianoLurkerModalOpen end
   pianoLurkerLastModalCheck = now
   local found = false
-  local roots = { player:FindFirstChild("PlayerGui"), game:GetService("CoreGui"), PianoLurkerUIParent() }
-  local seen = {}
-  for _, root in ipairs(roots) do
-    if root and not seen[root] then
-      seen[root] = true
-      local ok, desc = pcall(function() return root:GetDescendants() end)
-      if ok and type(desc) == "table" then
-        for _, d in ipairs(desc) do
-          if d ~= pianoLurkerExitGui and d ~= pianoLurkerStopGui and PianoLurkerIsVisible(d) then
-            local isLayer = false
-            pcall(function() isLayer = d:IsA("LayerCollector") end)
-            if isLayer then
-              local name = string.lower(tostring(d.Name or ""))
-              if string.find(name, "settings", 1, true) or string.find(name, "menu", 1, true) or string.find(name, "pause", 1, true)
-                or string.find(name, "modal", 1, true) or string.find(name, "popup", 1, true) then
-                found = true
-                break
-              end
-            end
-            local isBtn = false
-            pcall(function() isBtn = d:IsA("GuiButton") end)
-            if isBtn then
-              local name = string.lower(tostring(d.Name or ""))
-              local text = ""
-              pcall(function()
-                if d:IsA("TextButton") or d:IsA("TextLabel") then text = tostring(d.Text or "") end
-              end)
-              local s = string.lower(text)
-              if string.find(name, "settings", 1, true) or string.find(name, "menu", 1, true) or string.find(name, "pause", 1, true)
-                or string.find(s, "设置", 1, true) or string.find(s, "退出", 1, true) or string.find(s, "继续", 1, true)
-                or string.find(s, "重新开始", 1, true) or string.find(s, "离开", 1, true) then
-                found = true
-                break
-              end
-            end
-          end
+  local pg = player:FindFirstChild("PlayerGui")
+  local pianoGui = pg and pg:FindFirstChild("PianoGui")
+  if pg then
+    for _, child in ipairs(pg:GetChildren()) do
+      if child:IsA("ScreenGui") and child.Enabled and child ~= pianoGui then
+        local name = string.lower(tostring(child.Name or ""))
+        if string.find(name, "settings", 1, true) or string.find(name, "menu", 1, true)
+          or string.find(name, "pause", 1, true) or string.find(name, "modal", 1, true)
+          or string.find(name, "popup", 1, true) then
+          found = true
+          break
         end
       end
-      if found then break end
     end
   end
   pianoLurkerModalOpen = found
-  if found then pianoLurkerModalUntil = now + 0.5 end
   return found
 end
 local function PianoLurkerSetInputBlocked(blocked)
-  if pianoLurkerInputBlocked == blocked then return end
-  pianoLurkerInputBlocked = blocked
-  for _, conn in ipairs(pianoLurkerBlockedConnections) do
-    pcall(function() conn:Disconnect() end)
-  end
-  pianoLurkerBlockedConnections = {}
-  if not blocked then return end
-  local input = game:GetService("UserInputService")
-  for _, eventName in ipairs(pianoLurkerBlockedEvents) do
-    local event = input[eventName]
-    if event then
-      local conn = event:Connect(function(inputObject, gameProcessed)
-        if not pianoLurkerInputBlocked then return end
-        if gameProcessed then return end
-        local now = os.clock()
-        if now < pianoLurkerModalUntil then return end
-        if inputObject and inputObject.GameProcessedEvent then return end
-        if inputObject and inputObject.UserInputType == Enum.UserInputType.Touch then
-          local pos = inputObject.Position
-          local gui = pianoLurkerStopGui
-          if gui and gui.Enabled and pianoLurkerStopBtn and pianoLurkerStopBtn.Visible then
-            local ok, p, s = pcall(function() return pianoLurkerStopBtn.AbsolutePosition, pianoLurkerStopBtn.AbsoluteSize end)
-            if ok and p and s and pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y then return end
-          end
-          if pianoLurkerExitGui and pianoLurkerExitGui.Enabled and pianoLurkerExitBtn and pianoLurkerExitBtn.Visible then
-            local ok, p, s = pcall(function() return pianoLurkerExitBtn.AbsolutePosition, pianoLurkerExitBtn.AbsoluteSize end)
-            if ok and p and s and pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y then return end
-          end
-        end
-        if inputObject then
-          pcall(function() inputObject.GameProcessedEvent = true end)
-        end
-      end)
-      pianoLurkerBlockedConnections[#pianoLurkerBlockedConnections + 1] = conn
-    end
-  end
+  pianoLurkerInputBlocked = blocked == true
 end
-local function PianoLurkerIsVisible(d)
+function PianoLurkerIsVisible(d)
   if not d or not d.Parent then return false end
   local ok, vis = pcall(function() return d.Visible end)
   if not ok or vis ~= true then return false end
@@ -2628,6 +2576,106 @@ local function PianoLurkerFindNative()
   if target and target.Parent then return target end
   return nil
 end
+local function PianoLurkerFindKeyArea()
+  local pg = player:FindFirstChild("PlayerGui")
+  local pianoGui = pg and pg:FindFirstChild("PianoGui")
+  if not pianoGui then return nil end
+  local best, bestScore = nil, 0
+  local function consider(obj)
+    if not obj or not obj:IsA("GuiObject") or not PianoLurkerIsVisible(obj) then return end
+    local ok, pos, size = pcall(function() return obj.AbsolutePosition, obj.AbsoluteSize end)
+    if not ok or not pos or not size or size.X < 120 or size.Y < 70 then return end
+    local buttons = 0
+    pcall(function()
+      for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("GuiButton") then buttons = buttons + 1 end
+      end
+    end)
+    if buttons >= 8 then
+      local score = size.X * size.Y + buttons * 1000
+      if not best or score > bestScore then
+        best = obj
+        bestScore = score
+      end
+    end
+  end
+  pcall(function()
+    for _, d in ipairs(pianoGui:GetDescendants()) do consider(d) end
+  end)
+  return best
+end
+local function PianoLurkerEnsureBlocker()
+  if pianoLurkerBlockerGui and pianoLurkerBlockerGui.Parent and pianoLurkerBlocker and pianoLurkerBlocker.Parent then return end
+  if pianoLurkerBlockerGui then pcall(function() pianoLurkerBlockerGui:Destroy() end) end
+  local gui = Instance.new("ScreenGui")
+  gui.Name = RandomName()
+  gui.ResetOnSpawn = false
+  gui.IgnoreGuiInset = true
+  gui.DisplayOrder = 2147483644
+  gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+  gui.Enabled = false
+  gui.Parent = PianoLurkerUIParent()
+  local blocker = Instance.new("Frame")
+  blocker.Name = "KeyBlocker"
+  blocker.BackgroundTransparency = 1
+  blocker.BorderSizePixel = 0
+  blocker.Active = true
+  blocker.Size = UDim2.fromScale(1, 1)
+  blocker.Parent = gui
+  pianoLurkerBlockerGui = gui
+  pianoLurkerBlocker = blocker
+end
+local function PianoLurkerUpdateBlocker()
+  PianoLurkerEnsureBlocker()
+  if not pianoLurkerBlockerGui or not pianoLurkerBlocker then return end
+  local now = os.clock()
+  if (not pianoLurkerKeyArea or not pianoLurkerKeyArea.Parent or not PianoLurkerIsVisible(pianoLurkerKeyArea)) and now >= pianoLurkerNextAreaScan then
+    pianoLurkerKeyArea = PianoLurkerFindKeyArea()
+    pianoLurkerNextAreaScan = now + 1
+  end
+  local area = pianoLurkerKeyArea
+  if area and area.Parent then
+    local ok, pos, size = pcall(function() return area.AbsolutePosition, area.AbsoluteSize end)
+    if ok and pos and size and size.X > 20 and size.Y > 20 then
+      pianoLurkerBlocker.Position = UDim2.fromOffset(pos.X, pos.Y)
+      pianoLurkerBlocker.Size = UDim2.fromOffset(size.X, size.Y)
+      pianoLurkerBlockerGui.Enabled = true
+      return
+    end
+  end
+  pianoLurkerBlockerGui.Enabled = false
+end
+local function PianoLurkerApplyNativeVisual(native)
+  if pianoLurkerFakeClone and pianoLurkerFakeClone.Parent then return end
+  if not native or not pianoLurkerExitBtn then return end
+  local ok, clone = pcall(function() return native:Clone() end)
+  if not ok or not clone then return end
+  local applied = pcall(function()
+    clone.Name = RandomName()
+    clone.Parent = pianoLurkerExitBtn
+    clone.AnchorPoint = Vector2.new(0, 0)
+    clone.Position = UDim2.fromScale(0, 0)
+    clone.Size = UDim2.fromScale(1, 1)
+    clone.Visible = true
+    clone.Active = false
+    for _, d in ipairs(clone:GetDescendants()) do
+      if d:IsA("Script") or d:IsA("LocalScript") then
+        d:Destroy()
+      elseif d:IsA("GuiButton") then
+        d.Active = false
+      end
+    end
+  end)
+  if not applied or not clone.Parent then
+    pcall(function() clone:Destroy() end)
+    return
+  end
+  pianoLurkerFakeClone = clone
+  pcall(function()
+    if pianoLurkerNativeActive == nil then pianoLurkerNativeActive = native.Active end
+    native.Active = false
+  end)
+end
 local function PianoLurkerSetOverlay(native, pos, size)
   local btn = pianoLurkerExitBtn
   if not btn then return end
@@ -2636,22 +2684,27 @@ local function PianoLurkerSetOverlay(native, pos, size)
   PianoLurkerSetInputBlocked(not modal)
   if modal then
     if pianoLurkerExitGui then pianoLurkerExitGui.Enabled = false end
+    if pianoLurkerBlockerGui then pianoLurkerBlockerGui.Enabled = false end
     if pianoLurkerStopGui then pianoLurkerStopGui.Enabled = false end
     return
   end
   if pianoLurkerExitGui then pianoLurkerExitGui.Enabled = true end
-  if pianoLurkerStopGui then pianoLurkerStopGui.Enabled = true end
+  if pianoLurkerBlockerGui then pianoLurkerBlockerGui.Enabled = true end
+  if pianoLurkerStopGui then pianoLurkerStopGui.Enabled = false end
+  if pianoLurkerHint then pianoLurkerHint.Visible = false end
   btn.Visible = true
-  if pianoLurkerHint then pianoLurkerHint.Visible = true end
-  if pianoLurkerStopBtn then pianoLurkerStopBtn.Visible = true end
   if native and pos and size then
-    local pad = 6
     btn.AnchorPoint = Vector2.new(0, 0)
-    btn.Position = UDim2.fromOffset(pos.X - pad, pos.Y - pad)
-    btn.Size = UDim2.fromOffset(size.X + pad * 2, size.Y + pad * 2)
+    btn.Position = UDim2.fromOffset(pos.X, pos.Y)
+    btn.Size = UDim2.fromOffset(size.X, size.Y)
     btn.BackgroundTransparency = 1
     btn.Text = ""
+    PianoLurkerApplyNativeVisual(native)
   else
+    if pianoLurkerFakeClone then
+      pcall(function() pianoLurkerFakeClone:Destroy() end)
+      pianoLurkerFakeClone = nil
+    end
     btn.AnchorPoint = Vector2.new(1, 1)
     btn.Position = UDim2.new(1, -50, 1, -190)
     btn.Size = UDim2.fromOffset(46, 46)
@@ -2660,6 +2713,7 @@ local function PianoLurkerSetOverlay(native, pos, size)
     btn.Text = "锁"
     btn.TextTransparency = 0.25
   end
+  PianoLurkerUpdateBlocker()
 end
 local function PianoLurkerEnsureOverlay()
   if pianoLurkerExitGui and pianoLurkerExitGui.Parent and pianoLurkerExitBtn and pianoLurkerExitBtn.Parent then return end
@@ -2697,62 +2751,16 @@ local function PianoLurkerEnsureOverlay()
     lastClick = now
     if PianoStopFromLurker then PianoStopFromLurker() end
   end)
-  local hint = Instance.new("TextLabel")
-  hint.Name = "StopHint"
-  hint.AnchorPoint = Vector2.new(0.5, 1)
-  hint.Position = UDim2.new(0.5, 0, 1, -18)
-  hint.Size = UDim2.new(0, 280, 0, 28)
-  hint.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-  hint.BackgroundTransparency = 0.28
-  hint.Text = "点移位锁按钮或右下“停止”结束"
-  hint.Font = Enum.Font.GothamMedium
-  hint.TextSize = 12
-  hint.TextColor3 = Color3.fromRGB(235, 238, 248)
-  hint.TextTransparency = 0.12
-  hint.ZIndex = 6
-  hint.Parent = gui
-  local hc = Instance.new("UICorner")
-  hc.CornerRadius = UDim.new(1, 0)
-  hc.Parent = hint
-  pianoLurkerHint = hint
-  local stopGui = Instance.new("ScreenGui")
-  stopGui.Name = RandomName()
-  stopGui.ResetOnSpawn = false
-  stopGui.IgnoreGuiInset = true
-  stopGui.DisplayOrder = 2147483647
-  stopGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-  stopGui.Enabled = false
-  stopGui.Parent = PianoLurkerUIParent()
-  local stopBtn = Instance.new("TextButton")
-  stopBtn.Name = "LurkerStop"
-  stopBtn.AnchorPoint = Vector2.new(1, 1)
-  stopBtn.Position = UDim2.new(1, -18, 1, -72)
-  stopBtn.Size = UDim2.fromOffset(76, 38)
-  stopBtn.BackgroundColor3 = Color3.fromRGB(190, 54, 62)
-  stopBtn.BackgroundTransparency = 0.18
-  stopBtn.BorderSizePixel = 0
-  stopBtn.Text = "停止"
-  stopBtn.Font = Enum.Font.GothamBold
-  stopBtn.TextSize = 15
-  stopBtn.TextColor3 = Color3.fromRGB(255, 244, 244)
-  stopBtn.ZIndex = 10
-  stopBtn.Parent = stopGui
-  local sc = Instance.new("UICorner")
-  sc.CornerRadius = UDim.new(0.28, 0)
-  sc.Parent = stopBtn
-  stopBtn.MouseButton1Click:Connect(function()
-    if PianoStopFromLurker then PianoStopFromLurker() end
-  end)
-  pianoLurkerStopGui = stopGui
-  pianoLurkerStopBtn = stopBtn
 end
 local function PianoLurkerUpdateOverlay(forceFind)
   if not pianoLurkerHidden then return end
   PianoLurkerEnsureOverlay()
   if not pianoLurkerExitBtn then return end
   local now = os.clock()
+  if not forceFind and now < pianoLurkerNextUpdate then return end
+  pianoLurkerNextUpdate = now + 0.1
   local target = pianoLurkerNative
-  if (not target or not target.Parent or not PianoLurkerIsVisible(target)) and (forceFind or now >= pianoLurkerNextFind) then
+  if (not target or not target.Parent or forceFind or now >= pianoLurkerNextFind) then
     target = PianoLurkerFindNative()
     pianoLurkerNative = target
     pianoLurkerNextFind = now + 0.8
@@ -2767,11 +2775,16 @@ local function PianoLurkerUpdateOverlay(forceFind)
   if pos and size then
     PianoLurkerSetOverlay(true, pos, size)
   else
+    if target and target.Parent and pianoLurkerNativeActive ~= nil then
+      pcall(function() target.Active = pianoLurkerNativeActive end)
+      pianoLurkerNativeActive = nil
+    end
     pianoLurkerNative = nil
     PianoLurkerSetOverlay(false)
   end
 end
 PianoLurkerEnter = function()
+  PianoLurkerEnsureMenuListener()
   if pianoLurkerHidden then
     PianoLurkerEnsureOverlay()
     PianoLurkerUpdateOverlay(true)
@@ -2785,7 +2798,12 @@ PianoLurkerEnter = function()
   pcall(PianoAssistUnlock)
   PianoLurkerHideHud()
   pianoLurkerNative = nil
+  pianoLurkerNativeActive = nil
+  pianoLurkerFakeClone = nil
+  pianoLurkerKeyArea = nil
   pianoLurkerNextFind = 0
+  pianoLurkerNextUpdate = 0
+  pianoLurkerNextAreaScan = 0
   pianoLurkerModalUntil = 0
   pianoLurkerLastModalCheck = 0
   PianoLurkerEnsureOverlay()
@@ -2801,19 +2819,43 @@ PianoLurkerEnter = function()
 end
 PianoLurkerReset = function()
   PianoLurkerSetInputBlocked(false)
+  if pianoLurkerMenuConn then
+    pcall(function() pianoLurkerMenuConn:Disconnect() end)
+    pianoLurkerMenuConn = nil
+  end
+  if pianoLurkerMenuClosedConn then
+    pcall(function() pianoLurkerMenuClosedConn:Disconnect() end)
+    pianoLurkerMenuClosedConn = nil
+  end
+  if pianoLurkerNative and pianoLurkerNative.Parent and pianoLurkerNativeActive ~= nil then
+    pcall(function() pianoLurkerNative.Active = pianoLurkerNativeActive end)
+  end
+  if pianoLurkerFakeClone then
+    pcall(function() pianoLurkerFakeClone:Destroy() end)
+  end
+  if pianoLurkerBlockerGui then
+    pcall(function() pianoLurkerBlockerGui:Destroy() end)
+  end
   if pianoLurkerExitGui then pcall(function() pianoLurkerExitGui.Enabled = false end) end
   if pianoLurkerStopGui then pcall(function() pianoLurkerStopGui.Enabled = false end) end
   if pianoLurkerExitGui then pcall(function() pianoLurkerExitGui:Destroy() end) end
   if pianoLurkerStopGui then pcall(function() pianoLurkerStopGui:Destroy() end) end
   pianoLurkerExitGui = nil
   pianoLurkerExitBtn = nil
+  pianoLurkerFakeClone = nil
+  pianoLurkerBlockerGui = nil
+  pianoLurkerBlocker = nil
   pianoLurkerStopGui = nil
   pianoLurkerStopBtn = nil
   pianoLurkerHint = nil
   pianoLurkerModalOpen = false
   pianoLurkerModalUntil = 0
   pianoLurkerNative = nil
+  pianoLurkerNativeActive = nil
+  pianoLurkerKeyArea = nil
   pianoLurkerNextFind = 0
+  pianoLurkerNextUpdate = 0
+  pianoLurkerNextAreaScan = 0
   PianoLurkerRestoreHud()
   PianoAssistRestoreCamera()
 end
@@ -6695,7 +6737,7 @@ end
     lurkerDesc.Position = UDim2.new(0, 16, 0, 240)
     lurkerDesc.Size = UDim2.new(1, -32, 0, 100)
     lurkerDesc.BackgroundTransparency = 1
-    lurkerDesc.Text = "选好歌曲并开始后，先隐藏脚本界面，等待 5 秒再弹奏。\n弹奏中可点右下角红色“停止”；隐藏小按钮固定使用 game:GetService(\"Players\").LocalPlayer.PlayerGui.HUD.ShiftLock.ShiftLockButton，不自动查找、隐藏或替换移位锁。\n打开游戏设置时会放行设置操作，关闭后继续屏蔽误触。\n弹奏期间会自动切回角色视角，结束或离开钢琴后恢复原视角。"
+    lurkerDesc.Text = "选好歌曲并开始后，先隐藏脚本界面，等待 5 秒再弹奏。\n弹奏时会用同款移位锁按钮覆盖固定路径 game:GetService(\"Players\").LocalPlayer.PlayerGui.HUD.ShiftLock.ShiftLockButton，点它即可停止；离开钢琴后自动恢复原按钮。\n琴键区域会屏蔽误触，琴键外的游戏设置等按钮可正常点击；打开设置弹窗时临时放行。\n弹奏期间会自动切回角色视角，结束或离开钢琴后恢复原视角。"
     lurkerDesc.Font = Enum.Font.Gotham
     lurkerDesc.TextSize = 11
     lurkerDesc.TextColor3 = Color3.fromRGB(154, 166, 190)
