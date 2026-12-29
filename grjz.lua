@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.3"
+local SCRIPT_VERSION = "4.7.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9468,6 +9468,653 @@ MinigameTab:Toggle({
     end
   end
 })
+(function()
+  local gomokuEnabled = false
+  local gomokuConns = {}
+  local gomokuState = nil
+  local gomokuActionRemote = nil
+  local gomokuPlanKey = nil
+  local gomokuFiredKey = nil
+  local gomokuRetryKey = nil
+  local gomokuToken = 0
+  local gomokuGeneration = 0
+
+  local function StopGomoku()
+    gomokuEnabled = false
+    gomokuGeneration = gomokuGeneration + 1
+    gomokuToken = gomokuToken + 1
+    for _, conn in ipairs(gomokuConns) do
+      pcall(function() conn:Disconnect() end)
+    end
+    gomokuConns = {}
+    gomokuState = nil
+    gomokuActionRemote = nil
+    gomokuPlanKey = nil
+    gomokuFiredKey = nil
+    gomokuRetryKey = nil
+  end
+  TrackCleanup(StopGomoku)
+  local GomokuAI = (function()
+    local AI = {}
+    local SIZE = 15
+    local TOTAL = 225
+    local DIRS = {{1, 0}, {0, 1}, {1, 1}, {1, -1}}
+    local WIN_SCORE = 100000000
+    local INF = 1000000000000
+    local WINDOWS = {}
+    for y = 1, 15 do
+      for x = 1, 11 do
+        local w = {}
+        for k = 0, 4 do w[#w + 1] = (y - 1) * 15 + (x + k) end
+        WINDOWS[#WINDOWS + 1] = w
+      end
+    end
+    for y = 1, 11 do
+      for x = 1, 15 do
+        local w = {}
+        for k = 0, 4 do w[#w + 1] = (y - 1 + k) * 15 + x end
+        WINDOWS[#WINDOWS + 1] = w
+      end
+    end
+    for y = 1, 11 do
+      for x = 1, 11 do
+        local w = {}
+        for k = 0, 4 do w[#w + 1] = (y - 1 + k) * 15 + (x + k) end
+        WINDOWS[#WINDOWS + 1] = w
+      end
+    end
+    for y = 5, 15 do
+      for x = 1, 11 do
+        local w = {}
+        for k = 0, 4 do w[#w + 1] = (y - 1 - k) * 15 + (x + k) end
+        WINDOWS[#WINDOWS + 1] = w
+      end
+    end
+    local function cell(b, x, y)
+      if x < 1 or x > 15 or y < 1 or y > 15 then return -1 end
+      return b[(y - 1) * 15 + x]
+    end
+    local function isWinAt(b, x, y, side)
+      for i = 1, 4 do
+        local dx, dy = DIRS[i][1], DIRS[i][2]
+        local n = 1
+        local nx, ny = x + dx, y + dy
+        while cell(b, nx, ny) == side do
+          n = n + 1
+          nx, ny = nx + dx, ny + dy
+        end
+        nx, ny = x - dx, y - dy
+        while cell(b, nx, ny) == side do
+          n = n + 1
+          nx, ny = nx - dx, ny - dy
+        end
+        if n >= 5 then return true end
+      end
+      return false
+    end
+    local function runAt(b, x, y, side, dx, dy)
+      local n = 1
+      local nx, ny = x + dx, y + dy
+      while cell(b, nx, ny) == side do
+        n = n + 1
+        nx, ny = nx + dx, ny + dy
+      end
+      local open = 0
+      if cell(b, nx, ny) == 0 then open = open + 1 end
+      nx, ny = x - dx, y - dy
+      while cell(b, nx, ny) == side do
+        n = n + 1
+        nx, ny = nx - dx, ny - dy
+      end
+      if cell(b, nx, ny) == 0 then open = open + 1 end
+      return n, open
+    end
+    local function pointScore(b, x, y, side, full)
+      local p = (y - 1) * 15 + x
+      local old = b[p]
+      b[p] = side
+      local opp = 3 - side
+      local total = 0
+      for i = 1, 4 do
+        local dx, dy = DIRS[i][1], DIRS[i][2]
+        local run, open = runAt(b, x, y, side, dx, dy)
+        if run >= 5 then
+          b[p] = old
+          return 10000000
+        end
+        local s = 0
+        if run == 4 then
+          if open == 2 then s = s + 900000 elseif open == 1 then s = s + 90000 end
+        elseif run == 3 then
+          if open == 2 then s = s + 30000 elseif open == 1 then s = s + 3000 end
+        elseif run == 2 then
+          if open == 2 then s = s + 900 elseif open == 1 then s = s + 180 end
+        elseif open == 2 then
+          s = s + 30
+        elseif open == 1 then
+          s = s + 5
+        end
+        if full then
+          local w4, w3, w2 = 0, 0, 0
+          for off = -4, 0 do
+            local own = 0
+            local ok = true
+            for j = 0, 4 do
+              local v = cell(b, x + dx * (off + j), y + dy * (off + j))
+              if v == -1 or v == opp then
+                ok = false
+                break
+              end
+              if v == side then own = own + 1 end
+            end
+            if ok then
+              if own >= 5 then
+                b[p] = old
+                return 10000000
+              elseif own == 4 then
+                w4 = w4 + 1
+              elseif own == 3 then
+                w3 = w3 + 1
+              elseif own == 2 then
+                w2 = w2 + 1
+              end
+            end
+          end
+          if w4 >= 2 then
+            s = s + 500000
+          elseif w4 == 1 then
+            s = s + 80000
+          end
+          if w3 >= 2 then
+            s = s + 15000
+          elseif w3 == 1 then
+            s = s + 1500
+          end
+          if w2 >= 2 then
+            s = s + 200
+          elseif w2 == 1 then
+            s = s + 30
+          end
+        end
+        total = total + s
+      end
+      b[p] = old
+      return total
+    end
+    local function collectCandidates(b)
+      local list = {}
+      local seen = {}
+      local any = false
+      for i = 1, TOTAL do
+        if b[i] ~= 0 then
+          any = true
+          local sx = (i - 1) % 15 + 1
+          local sy = math.floor((i - 1) / 15) + 1
+          for dy = -2, 2 do
+            local ny = sy + dy
+            if ny >= 1 and ny <= 15 then
+              for dx = -2, 2 do
+                local nx = sx + dx
+                if nx >= 1 and nx <= 15 and (dx ~= 0 or dy ~= 0) then
+                  local j = (ny - 1) * 15 + nx
+                  if b[j] == 0 and not seen[j] then
+                    seen[j] = true
+                    list[#list + 1] = {x = nx, y = ny, idx = j}
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+      if not any then
+        return {{x = 8, y = 8, idx = 113}}
+      end
+      if #list == 0 then
+        for i = 1, TOTAL do
+          if b[i] == 0 then
+            list[#list + 1] = {x = (i - 1) % 15 + 1, y = math.floor((i - 1) / 15) + 1, idx = i}
+          end
+        end
+      end
+      return list
+    end
+    local function findWinCells(b, side, cells)
+      local wins = {}
+      for i = 1, #cells do
+        local c = cells[i]
+        if b[c.idx] == 0 then
+          b[c.idx] = side
+          local win = isWinAt(b, c.x, c.y, side)
+          b[c.idx] = 0
+          if win then wins[#wins + 1] = c end
+        end
+      end
+      return wins
+    end
+    local function evalBoardFor(b, side)
+      local opp = 3 - side
+      local score = 0
+      for i = 1, #WINDOWS do
+        local w = WINDOWS[i]
+        local s = 0
+        local o = 0
+        for j = 1, 5 do
+          local v = b[w[j]]
+          if v == side then
+            s = s + 1
+          elseif v == opp then
+            o = o + 1
+          end
+        end
+        if o == 0 then
+          if s == 5 then
+            score = score + 1000000
+          elseif s == 4 then
+            score = score + 5000
+          elseif s == 3 then
+            score = score + 250
+          elseif s == 2 then
+            score = score + 15
+          elseif s == 1 then
+            score = score + 2
+          end
+        elseif s == 0 then
+          local pen
+          if o == 5 then
+            pen = 1000000
+          elseif o == 4 then
+            pen = 5000
+          elseif o == 3 then
+            pen = 250
+          elseif o == 2 then
+            pen = 15
+          else
+            pen = 2
+          end
+          score = score - pen * 1.05
+        end
+      end
+      return score
+    end
+    local function sortCells(b, cells, side, full)
+      local opp = 3 - side
+      for i = 1, #cells do
+        local c = cells[i]
+        local atk = pointScore(b, c.x, c.y, side, full)
+        local def = pointScore(b, c.x, c.y, opp, full)
+        c.atk = atk
+        c.def = def
+        local center = 14 - math.abs(c.x - 8) - math.abs(c.y - 8)
+        c.score = atk + def * 1.05 + center * 2
+      end
+      table.sort(cells, function(a, b2) return a.score > b2.score end)
+    end
+    local function findVCF(b, side, maxDepth, deadline)
+      local opp = 3 - side
+      local aborted = false
+      local function dfs(depth)
+        if os.clock() > deadline then
+          aborted = true
+          return nil
+        end
+        local cells = collectCandidates(b)
+        if #cells == 0 then return nil end
+        local myWins = findWinCells(b, side, cells)
+        if #myWins > 0 then return myWins[1] end
+        local oppWins = findWinCells(b, opp, cells)
+        if #oppWins > 0 then return nil end
+        if depth < 2 then return nil end
+        local forcing = {}
+        for i = 1, #cells do
+          local c = cells[i]
+          if b[c.idx] == 0 then
+            b[c.idx] = side
+            local wins = findWinCells(b, side, cells)
+            local bad = false
+            if #wins == 1 then
+              bad = #findWinCells(b, opp, cells) > 0
+            end
+            b[c.idx] = 0
+            if #wins >= 2 then return c end
+            if #wins == 1 and not bad then
+              c.vcfScore = pointScore(b, c.x, c.y, side, false) + pointScore(b, c.x, c.y, opp, false) * 1.05
+              forcing[#forcing + 1] = c
+            end
+          end
+        end
+        if #forcing == 0 then return nil end
+        table.sort(forcing, function(a, b2) return a.vcfScore > b2.vcfScore end)
+        local limit = math.min(#forcing, 10)
+        for i = 1, limit do
+          local c = forcing[i]
+          b[c.idx] = side
+          local wins = findWinCells(b, side, cells)
+          if #wins >= 2 then
+            b[c.idx] = 0
+            return c
+          elseif #wins == 1 then
+            local w = wins[1]
+            b[w.idx] = opp
+            local ok = not isWinAt(b, w.x, w.y, opp)
+            if ok then
+              local res = dfs(depth - 2)
+              b[w.idx] = 0
+              if res then
+                b[c.idx] = 0
+                return c
+              end
+            else
+              b[w.idx] = 0
+            end
+          end
+          b[c.idx] = 0
+          if aborted then return nil end
+        end
+        return nil
+      end
+      local res = dfs(maxDepth)
+      return res, aborted
+    end
+    
+    function AI.choose(b, me)
+      local t0 = os.clock()
+      local opp = 3 - me
+      local cells = collectCandidates(b)
+      if #cells == 0 then return nil end
+      if #cells == 1 then return cells[1].x, cells[1].y, "only" end
+      sortCells(b, cells, me, true)
+      local myWins = findWinCells(b, me, cells)
+      if #myWins > 0 then return myWins[1].x, myWins[1].y, "win" end
+      local oppWins = findWinCells(b, opp, cells)
+      if #oppWins > 0 then return oppWins[1].x, oppWins[1].y, "block" end
+      local scanLimit = math.min(#cells, 28)
+      for i = 1, scanLimit do
+        local c = cells[i]
+        if b[c.idx] == 0 then
+          b[c.idx] = me
+          local wins = findWinCells(b, me, cells)
+          b[c.idx] = 0
+          if #wins >= 2 then return c.x, c.y, "double" end
+        end
+      end
+      local vcfMove = findVCF(b, me, 10, t0 + 0.28)
+      if vcfMove then return vcfMove.x, vcfMove.y, "vcf" end
+      local oppDouble = nil
+      for i = 1, scanLimit do
+        local c = cells[i]
+        if b[c.idx] == 0 then
+          b[c.idx] = opp
+          local wins = findWinCells(b, opp, cells)
+          b[c.idx] = 0
+          if #wins >= 2 then
+            oppDouble = c
+            break
+          end
+        end
+      end
+      if oppDouble then
+        return oppDouble.x, oppDouble.y, "doubleBlock"
+      end
+      local rootMoves = {}
+      for i = 1, math.min(#cells, 14) do rootMoves[#rootMoves + 1] = cells[i] end
+      local deadline = t0 + 0.9
+      local aborted = false
+      local nodes = 0
+      local function negamax(side, depth, alpha, beta)
+        nodes = nodes + 1
+        if nodes % 32 == 0 and os.clock() > deadline then
+          aborted = true
+          return 0
+        end
+        if depth <= 0 then return evalBoardFor(b, side) end
+        local other = 3 - side
+        local cs = collectCandidates(b)
+        if #cs == 0 then return 0 end
+        sortCells(b, cs, side, false)
+        local wins = findWinCells(b, side, cs)
+        if #wins > 0 then return WIN_SCORE + depth * 1000 end
+        local blocks = findWinCells(b, other, cs)
+        if #blocks >= 2 then return -WIN_SCORE + depth * 100 end
+        local moves = cs
+        local limit = 8
+        if #blocks == 1 then
+          moves = {blocks[1]}
+          limit = 1
+        end
+        local best = -INF
+        local maxm = math.min(#moves, limit)
+        for i = 1, maxm do
+          local c = moves[i]
+          b[c.idx] = side
+          local score
+          if isWinAt(b, c.x, c.y, side) then
+            score = WIN_SCORE + depth * 1000
+          else
+            score = -negamax(other, depth - 1, -beta, -alpha)
+          end
+          b[c.idx] = 0
+          if aborted then return 0 end
+          if score > best then
+            best = score
+            if score > alpha then alpha = score end
+            if alpha >= beta then break end
+          end
+        end
+        return best
+      end
+      local bestMove = rootMoves[1]
+      for _, d in ipairs({2, 4, 6}) do
+        aborted = false
+        nodes = 0
+        local alpha = -INF
+        local localBest = nil
+        local localScore = -INF
+        for i = 1, #rootMoves do
+          local c = rootMoves[i]
+          b[c.idx] = me
+          local score
+          if isWinAt(b, c.x, c.y, me) then
+            score = WIN_SCORE + 100000
+          else
+            score = -negamax(opp, d - 1, -INF, -alpha)
+          end
+          b[c.idx] = 0
+          if aborted then break end
+          if score > localScore then
+            localScore = score
+            localBest = c
+          end
+          if score > alpha then alpha = score end
+        end
+        if localBest and not aborted then bestMove = localBest end
+        if aborted then break end
+        if localScore >= WIN_SCORE - 1000 then break end
+      end
+      return bestMove.x, bestMove.y, "search"
+    end
+    
+    return AI
+  end)()
+
+  local function boardFromState(s)
+    local b = {}
+    for i = 1, 225 do
+      b[i] = tonumber(s.Board[i]) or 0
+    end
+    return b
+  end
+
+  local function stateKey(s)
+    if type(s) ~= "table" then return nil end
+    if s.Phase ~= "Running" then return nil end
+    if s.YourSide ~= 1 and s.YourSide ~= 2 then return nil end
+    if s.Turn ~= s.YourSide then return nil end
+    if type(s.Board) ~= "table" or type(s.Revision) ~= "number" then return nil end
+    if type(s.TurnEndsAt) == "number" and Workspace:GetServerTimeNow() >= s.TurnEndsAt - 0.2 then return nil end
+    return tostring(s.ArenaId) .. "|" .. tostring(s.RoundId) .. "|" .. tostring(s.Revision) .. "|" .. tostring(s.Turn)
+  end
+
+  local function scheduleGomoku()
+    if not gomokuEnabled or not IsRunActive() then return end
+    local actionRemote = gomokuActionRemote
+    if not actionRemote then return end
+    local s = gomokuState
+    local key = stateKey(s)
+    if not key or key == gomokuFiredKey or key == gomokuPlanKey then return end
+    gomokuPlanKey = key
+    gomokuToken = gomokuToken + 1
+    local token = gomokuToken
+    local side = s.YourSide
+    local practice = s.Practice == true
+    local moveCount = tonumber(s.MoveCount) or 0
+    task.spawn(function()
+      local startClock = os.clock()
+      local cur = gomokuState
+      if stateKey(cur) ~= key then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      local board = boardFromState(cur)
+      local x, y, reason = GomokuAI.choose(board, side)
+      if not gomokuEnabled or token ~= gomokuToken or not IsRunActive() then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      cur = gomokuState
+      if stateKey(cur) ~= key then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      local target = 0
+      if not practice then
+        if reason == "block" or reason == "doubleBlock" then
+          target = 0.45 + math.random() * 0.4
+        elseif reason == "win" then
+          target = 0.85 + math.random() * 0.5
+        else
+          target = 1.35 + math.random() * 1.25
+          if moveCount >= 6 and moveCount <= 32 then
+            target = target + 0.35
+          end
+        end
+        local remain = 45
+        if type(cur.TurnEndsAt) == "number" then
+          remain = cur.TurnEndsAt - Workspace:GetServerTimeNow()
+        end
+        local maxTarget = remain - 1.2
+        if maxTarget < 0.25 then maxTarget = 0.25 end
+        if target > maxTarget then target = maxTarget end
+      end
+      local waitTime = target - (os.clock() - startClock)
+      if waitTime > 0 then task.wait(waitTime) end
+      if not gomokuEnabled or token ~= gomokuToken or not IsRunActive() then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      cur = gomokuState
+      if stateKey(cur) ~= key then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      if type(cur.TurnEndsAt) == "number" and Workspace:GetServerTimeNow() >= cur.TurnEndsAt - 0.15 then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      if not x or not y then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      local idx = (y - 1) * 15 + x
+      if (tonumber(cur.Board[idx]) or 0) ~= 0 then
+        if gomokuPlanKey == key then gomokuPlanKey = nil end
+        return
+      end
+      local okFire = pcall(function()
+        actionRemote:FireServer("Move", cur.ArenaId, cur.RoundId, x, y, cur.Revision)
+      end)
+      if okFire then
+        gomokuFiredKey = key
+        gomokuRetryKey = nil
+      end
+      if gomokuPlanKey == key then gomokuPlanKey = nil end
+    end)
+  end
+
+  MinigameTab:Toggle({
+    Title = "自动五子棋",
+    Desc = "内置算法 自动落子",
+    Default = false,
+    Callback = function(enabled)
+      StopGomoku()
+      if not enabled then
+        WindUI:Notify({ Title = "自动五子棋", Content = "已关闭", Duration = 2 })
+        return
+      end
+      if not IsRunActive() then return end
+      gomokuEnabled = true
+      local sessionGeneration = gomokuGeneration
+      task.spawn(function()
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local setupOk, setupErr = pcall(function()
+          local dataRemotes = ReplicatedStorage:WaitForChild("DataRemotes", 10)
+          if not dataRemotes then error("缺少 DataRemotes") end
+          local gomoku = dataRemotes:WaitForChild("Gomoku", 10)
+          if not gomoku then error("缺少 Gomoku") end
+          local stateRemote = gomoku:WaitForChild("State", 10)
+          if not stateRemote then error("缺少 State") end
+          local actionRemote = gomoku:WaitForChild("Action", 10)
+          if not actionRemote then error("缺少 Action") end
+          if not gomokuEnabled or gomokuGeneration ~= sessionGeneration or not IsRunActive() then return end
+          gomokuActionRemote = actionRemote
+          table.insert(gomokuConns, stateRemote.OnClientEvent:Connect(function(data)
+            if not gomokuEnabled or gomokuGeneration ~= sessionGeneration or not IsRunActive() then return end
+            if type(data) ~= "table" then return end
+            if data.Kind == "Round" then
+              gomokuState = data
+              scheduleGomoku()
+            elseif data.Kind == "Close" then
+              if not gomokuState or gomokuState.RoundId == data.RoundId then
+                gomokuState = nil
+              end
+              gomokuToken = gomokuToken + 1
+              gomokuPlanKey = nil
+              gomokuFiredKey = nil
+              gomokuRetryKey = nil
+            elseif data.Kind == "Notice" then
+              if gomokuState then
+                local key = stateKey(gomokuState)
+                if key and gomokuRetryKey ~= key then
+                  gomokuRetryKey = key
+                  gomokuFiredKey = nil
+                  gomokuPlanKey = nil
+                  gomokuToken = gomokuToken + 1
+                  local tok = gomokuToken
+                  task.delay(0.35, function()
+                    if gomokuEnabled and gomokuGeneration == sessionGeneration and tok == gomokuToken and IsRunActive() and gomokuActionRemote then
+                      pcall(function()
+                        gomokuActionRemote:FireServer("Snapshot")
+                      end)
+                    end
+                  end)
+                end
+              end
+            end
+          end))
+          WindUI:Notify({ Title = "自动五子棋", Content = "已开启", Duration = 2 })
+          pcall(function()
+            actionRemote:FireServer("Discover")
+          end)
+        end)
+        if not setupOk and gomokuGeneration == sessionGeneration then
+          StopGomoku()
+          WindUI:Notify({ Title = "自动五子棋", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
+        end
+      end)
+    end
+  })
+end)()
+
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
   Title = "悬浮球大小",
