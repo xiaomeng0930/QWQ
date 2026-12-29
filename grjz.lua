@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.26"
+local SCRIPT_VERSION = "4.2.27"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2702,6 +2702,27 @@ local OpenPianoLibrary = (function()
   local UIS = UserInputService
   local CacheDir = Folder .. "/piano_cache"
   local LibraryFile = Folder .. "/piano_library.json"
+  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true }
+  local metaCache = {}
+  local function EventsDuration(events)
+    if type(events) ~= "table" or #events == 0 then return 0 end
+    local last = events[#events]
+    return math.max(0, (tonumber(last[1]) or 0) + (tonumber(last[2]) or 0))
+  end
+  local function SourceLabel(rec)
+    local kind = rec and tostring(rec.kind or "")
+    if kind == "cc" then return "虫虫钢琴" end
+    if kind == "bm" then return "BitMidi" end
+    if kind == "mw" then return "MidiWorld" end
+    if kind == "mp" then return "Mutopia Project" end
+    if kind == "mf" then return "Mfiles" end
+    if kind == "mc" then return "MidiCities" end
+    if kind == "builtin" then return "脚本内置" end
+    local src = tostring(rec and rec.src or "")
+    if src == "虫虫" then return "虫虫钢琴" end
+    if src == "内置" then return "脚本内置" end
+    return src ~= "" and src or "未知来源"
+  end
   local HttpFn = nil
   if type(request) == "function" then
     HttpFn = request
@@ -3153,37 +3174,51 @@ local h = 5381
 for i = 1, #s do h = (h * 33 + s:byte(i)) % 1000000007 end
 return string.format("%x", h)
 end
-local CC_BAD_WORDS = {
+local CC_EASY_WORDS = {
 "简易", "简单", "易弹", "简化", "精简", "精编", "初学者", "初学", "初级", "基础", "新手", "入门", "零基础", "速成",
-"大音符", "教学", "拜厄", "小汤", "四手联弹", "双人", "弹唱", "和弦", "伴奏", "单音", "纯旋律", "幼儿", "启蒙",
-"片段", "节选", "前奏", "迷你", "儿童", "萌新", "超易", "容易", "练手", "演示", "讲解", "指法教学",
-"改编", "降调", "移调", "转调", "短版", "前半段", "后半段", "高潮",
+"大音符", "教学", "拜厄", "小汤", "儿童", "萌新", "超易", "容易", "练手", "演示", "讲解", "指法教学",
+"短版", "前半段", "后半段",
 }
+local CC_TRANSPOSE_WORDS = { "降调", "移调", "转调" }
+local CC_ADAPT_WORDS = {
+"改编", "四手联弹", "双人", "弹唱", "和弦", "伴奏", "单音", "纯旋律", "幼儿", "启蒙",
+"片段", "节选", "前奏", "迷你", "高潮",
+}
+local MIDI_EASY_WORDS = { "easy", "beginner", "simplified", "simple", "tutorial", "short", "snippet", "preview", "8bit", "8-bit", "music box", "musicbox", "ringtone" }
+local MIDI_TRANSPOSE_WORDS = { "transposed", "lower key", "transposition" }
 local MIDI_BAD_WORDS = {
-"karaoke", "backing", "remix", "8bit", "8-bit", "music box", "musicbox", "ringtone", "easy",
-"beginner", "simplified", "simple", "tutorial", "short", "snippet", "preview", "transposed", "lower key",
-"guitar", "violin", "orchestra", "marching", "concert band", "choir", "vocal", "four hands", "4 hands",
-"woodwind", "flute", "clarinet", "bassoon", "quartet", "saxophone", "trumpet", "recorder", "oboe", "cello",
-"viola", "brass", "percussion", "string ensemble", "for trio", "for duet", "for harp", "for organ", "for sax", "piano duo",
+"karaoke", "backing", "remix", "guitar", "violin", "orchestra", "marching", "concert band", "choir", "vocal",
+"four hands", "4 hands", "woodwind", "flute", "clarinet", "bassoon", "quartet", "saxophone", "trumpet", "recorder",
+"oboe", "cello", "viola", "brass", "percussion", "string ensemble", "for trio", "for duet", "for harp", "for organ",
+"for sax", "piano duo",
 }
-local function IsBadCCTitle(title)
+local function HitAny(text, words)
+for i = 1, #words do
+if text:find(words[i], 1, true) then return true end
+end
+return false
+end
+local function IsBadCCTitle(title, tone)
 local t = title
-for i = 1, #CC_BAD_WORDS do
-if t:find(CC_BAD_WORDS[i], 1, true) then return true end
-end
-if t:find("C调") or t:find("c调") then return true end
 local tl = Lower(t)
-local bad = { "easy", "beginner", "simplified", "simple", "tutorial", "short", "snippet", "preview", "transposed", "four hands", "4 hands" }
-for i = 1, #bad do
-if tl:find(bad[i], 1, true) then return true end
+local tn = Lower(tone or "")
+if excludeState.ckey then
+if t:find("C调", 1, true) or t:find("c调", 1, true) or tn:find("c调", 1, true) then return true end
 end
+if excludeState.easy then
+if HitAny(t, CC_EASY_WORDS) then return true end
+local bad = { "easy", "beginner", "simplified", "simple", "tutorial", "short", "snippet", "preview" }
+if HitAny(tl, bad) then return true end
+end
+if excludeState.transpose and HitAny(t, CC_TRANSPOSE_WORDS) then return true end
+if excludeState.adapt and HitAny(t, CC_ADAPT_WORDS) then return true end
 return false
 end
 local function IsBadMidiTitle(title)
 local tl = Lower(title)
-for i = 1, #MIDI_BAD_WORDS do
-if tl:find(MIDI_BAD_WORDS[i], 1, true) then return true end
-end
+if HitAny(tl, MIDI_BAD_WORDS) then return true end
+if excludeState.easy and HitAny(tl, MIDI_EASY_WORDS) then return true end
+if excludeState.transpose and HitAny(tl, MIDI_TRANSPOSE_WORDS) then return true end
 return false
 end
 local function CCScore(t)
@@ -3202,14 +3237,31 @@ local function SearchCC(q)
 local body, err = Fetch("https://www.gangqinpu.com/search/0_" .. UrlEncode(q) .. "_1.htm")
 if not body then return {}, err, 0 end
 local out, seen, rawCount = {}, {}, 0
+for block in body:gmatch('<li[^>]*>(.-)</li>') do
+local id, title = block:match('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"')
+if id and not seen[id] then
+seen[id] = true
+rawCount = rawCount + 1
+local up = block:match('by:%s*<a[^>]->([^<]+)</a>')
+if up then up = HtmlDecode(up):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
+local tone = block:match('调性：%s*<a[^>]->([^<]+)</a>')
+if tone then tone = HtmlDecode(tone):gsub("%s+", " ") end
+title = HtmlDecode(title)
+title = title:gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
+if not IsBadCCTitle(title, tone) then
+out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, uploader = up, tone = tone }
+end
+end
+end
+if #out == 0 then
 for id, title in body:gmatch('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"') do
 if not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
-title = HtmlDecode(title)
-title = title:gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
-if not IsBadCCTitle(title) then
+title = HtmlDecode(title):gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
+if not IsBadCCTitle(title, nil) then
 out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount }
+end
 end
 end
 end
@@ -3508,9 +3560,12 @@ end
       local cacheName = "cc_" .. SafeName(id) .. ".json"
       local jsonText = CacheGet(cacheName, "op_cc_" .. id .. ".json")
       local fromCache = jsonText ~= nil
+      local pageUp = nil
       if not jsonText then
         local page, err = Fetch("https://www.gangqinpu.com/cchtml/" .. id .. ".htm")
         if not page then return nil, "打开曲谱页失败: " .. tostring(err) end
+        pageUp = page:match('by:%s*<a[^>]->([^<]+)</a>') or page:match('"contributor"%s*:%s*{[^}]-"name"%s*:%s*"([^"]+)"')
+        if pageUp then pageUp = HtmlDecode(pageUp):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
         local ccmzUrl = page:match("url=([^\"']+%.ccmz)")
         if not ccmzUrl then return nil, "曲谱页里没找到 ccmz 数据" end
         ccmzUrl = HtmlDecode(ccmzUrl)
@@ -3531,6 +3586,8 @@ end
         return nil, "曲谱 JSON 解析失败"
       end
       local events, info = EventsFromCC(j)
+      if type(info) ~= "table" then info = {} end
+      if pageUp and pageUp ~= "" then info.uploader = pageUp end
       local checked, reason = CheckSong(events, info)
       if type(checked) == "table" then
         if not fromCache then CachePut(cacheName, jsonText) end
@@ -3576,7 +3633,7 @@ end
   local BUILTIN_BY_CODE = {}
   for _, b in ipairs(BUILTINS) do BUILTIN_BY_CODE[b.code] = b end
   local function CopySong(r)
-    return { code = r.code, src = r.src, kind = r.kind, id = r.id, title = r.title, url = r.url }
+    return { code = r.code, src = r.src, kind = r.kind, id = r.id, title = r.title, url = r.url, uploader = r.uploader, tone = r.tone, duration = r.duration }
   end
   local function NormalizeSong(v)
     if type(v) ~= "table" then return nil end
@@ -3607,6 +3664,9 @@ end
       id = id,
       title = title,
       url = type(v.url) == "string" and v.url or nil,
+      uploader = type(v.uploader) == "string" and v.uploader ~= "" and v.uploader or nil,
+      tone = type(v.tone) == "string" and v.tone ~= "" and v.tone or nil,
+      duration = tonumber(v.duration),
     }
   end
   local PIANO_CATS = {
@@ -3891,6 +3951,33 @@ end
           end
         end
       end
+      if type(d.exclude) == "table" then
+        for k in pairs(excludeState) do
+          if type(d.exclude[k]) == "boolean" then excludeState[k] = d.exclude[k] end
+        end
+      end
+      if type(d.meta) == "table" then
+        for code, m in pairs(d.meta) do
+          if type(code) == "string" and type(m) == "table" then
+            local dm = metaCache[code] or {}
+            if tonumber(m.duration) and tonumber(m.duration) > 0 then dm.duration = tonumber(m.duration) end
+            if type(m.uploader) == "string" and m.uploader ~= "" then dm.uploader = m.uploader end
+            metaCache[code] = dm
+          end
+        end
+      end
+      for _, r in ipairs(recent) do
+        local dm = metaCache[r.code] or {}
+        if r.uploader and r.uploader ~= "" then dm.uploader = r.uploader end
+        if r.duration and r.duration > 0 then dm.duration = r.duration end
+        if dm.uploader or dm.duration then metaCache[r.code] = dm end
+      end
+      for _, r in ipairs(favorites) do
+        local dm = metaCache[r.code] or {}
+        if r.uploader and r.uploader ~= "" then dm.uploader = r.uploader end
+        if r.duration and r.duration > 0 then dm.duration = r.duration end
+        if dm.uploader or dm.duration then metaCache[r.code] = dm end
+      end
       if type(d.hideKeys) == "boolean" then pianoHideKeys = d.hideKeys end
       if type(d.showRange) == "boolean" then pianoShowRange = d.showRange end
       if type(d.unlockView) == "boolean" then pianoUnlockView = d.unlockView end
@@ -3902,11 +3989,11 @@ end
       local function pack(list)
         local out = {}
         for _, r in ipairs(list) do
-          out[#out + 1] = { code = r.code, src = r.src, kind = r.kind, id = r.id, title = r.title, url = r.url }
+          out[#out + 1] = { code = r.code, src = r.src, kind = r.kind, id = r.id, title = r.title, url = r.url, uploader = r.uploader, tone = r.tone, duration = r.duration }
         end
         return out
       end
-      writefile(LibraryFile, HttpService:JSONEncode({ recent = pack(recent), favorites = pack(favorites), hideKeys = pianoHideKeys ~= false, showRange = pianoShowRange ~= false, unlockView = pianoUnlockView ~= false }))
+      writefile(LibraryFile, HttpService:JSONEncode({ recent = pack(recent), favorites = pack(favorites), hideKeys = pianoHideKeys ~= false, showRange = pianoShowRange ~= false, unlockView = pianoUnlockView ~= false, exclude = excludeState, meta = metaCache }))
     end)
   end
   local function FindIn(list, code)
@@ -4041,6 +4128,10 @@ end
   local selected = nil
   local searchSeq = 0
   local searching = false
+  local searchDone = false
+  local searchMsg = ""
+  local searchPhTitle, searchPhSub = nil, nil
+  local metaQueue, metaQueued, metaWorking = {}, {}, false
   local working = false
   local cancelLoad = false
   local closedUI = false
@@ -4168,7 +4259,7 @@ end
       local mTitle, mSub, mTime
       if rem ~= nil and playingRec then
         mTitle = playingRec.title
-        mSub = "正在播放 · " .. tostring(playingRec.src or "")
+        mSub = "正在播放 · " .. SourceLabel(playingRec)
         mTime = FmtTime(rem)
       elseif loadingRec then
         mTitle = "自动弹钢琴"
@@ -4334,7 +4425,7 @@ end
         StopPiano()
         ClearPlaying()
         loadingRec = nil
-        setStatus("正在切换: " .. toRec.title .. "\n编码 " .. toRec.code)
+        setStatus("正在切换: " .. toRec.title .. "\n" .. SourceLabel(toRec))
         StartSelected(true)
       end
       cancelBtn.Activated:Connect(FinishCancel)
@@ -4412,13 +4503,47 @@ end
     selected = rec
     UpdateHighlight()
     if rec then
-      setStatus("已选: " .. rec.title .. "\n" .. rec.src .. " · " .. rec.code .. " · 点「开始弹奏」")
+      setStatus("已选: " .. rec.title .. "\n" .. RecInfoText(rec) .. " · 点「开始弹奏」")
+    end
+  end
+  local QueueMeta
+  local function GetRecMeta(rec)
+    local m = metaCache[rec.code]
+    local dur = tonumber(rec.duration) or (m and tonumber(m.duration))
+    if not (dur and dur > 0) then dur = nil end
+    local up = (type(rec.uploader) == "string" and rec.uploader ~= "") and rec.uploader or (m and m.uploader)
+    if not (type(up) == "string" and up ~= "") then up = nil end
+    return dur, up
+  end
+  local function RefreshMetaForCode(code)
+    for _, item in ipairs(rows) do
+      if item.rec.code == code and item.RefreshMeta then pcall(item.RefreshMeta) end
+    end
+  end
+  local function RecInfoText(rec)
+    local dur, up = GetRecMeta(rec)
+    local parts = { "来源：" .. SourceLabel(rec), "上传者：" .. (up or "未标注") }
+    if dur then parts[#parts + 1] = FmtTime(dur) end
+    return table.concat(parts, " · ")
+  end
+  local function RefreshSearchPlaceholder()
+    if not searchPhTitle or not searchPhSub then return end
+    if searching then
+      searchPhTitle.Text = "搜索中..."
+      searchPhSub.Text = searchMsg ~= "" and searchMsg or "正在检索多个曲谱来源，请稍候"
+    elseif searchDone then
+      searchPhTitle.Text = "没有找到可弹奏的曲目"
+      searchPhSub.Text = searchMsg ~= "" and searchMsg or "换个关键词，或调整上方排除条件再试"
+    else
+      searchPhTitle.Text = "还没有搜索结果"
+      searchPhSub.Text = "输入歌名后点「搜索」，结果会显示在这里"
     end
   end
   RenderList = function()
     if not list then return end
+    searchPhTitle, searchPhSub = nil, nil
     for _, ch in ipairs(list:GetChildren()) do
-      if ch.ClassName == "Frame" or ch.ClassName == "TextButton" then ch:Destroy() end
+      if ch.ClassName == "Frame" or ch.ClassName == "TextButton" or ch.ClassName == "TextLabel" then ch:Destroy() end
     end
     rows = {}
     local data = GetActiveList()
@@ -4426,10 +4551,47 @@ end
       local _, found = FindIn(data, selected.code)
       selected = found
     end
+    if #data == 0 and activeTab == "result" then
+      local ph = Instance.new("Frame")
+      ph.Size = UDim2.new(1, -8, 0, 154)
+      ph.BackgroundTransparency = 1
+      ph.Parent = list
+      local phIcon = Instance.new("TextLabel")
+      phIcon.Position = UDim2.new(0, 0, 0, 28)
+      phIcon.Size = UDim2.new(1, 0, 0, 30)
+      phIcon.BackgroundTransparency = 1
+      phIcon.Text = "♪"
+      phIcon.Font = Enum.Font.GothamBold
+      phIcon.TextSize = 25
+      phIcon.TextColor3 = Color3.fromRGB(63, 82, 122)
+      phIcon.Parent = ph
+      local phTitle = Instance.new("TextLabel")
+      phTitle.Position = UDim2.new(0, 10, 0, 63)
+      phTitle.Size = UDim2.new(1, -20, 0, 20)
+      phTitle.BackgroundTransparency = 1
+      phTitle.Font = Enum.Font.GothamBold
+      phTitle.TextSize = 12
+      phTitle.TextColor3 = Color3.fromRGB(190, 203, 228)
+      phTitle.TextXAlignment = Enum.TextXAlignment.Center
+      phTitle.Parent = ph
+      local phSub = Instance.new("TextLabel")
+      phSub.Position = UDim2.new(0, 14, 0, 86)
+      phSub.Size = UDim2.new(1, -28, 0, 40)
+      phSub.BackgroundTransparency = 1
+      phSub.Font = Enum.Font.Gotham
+      phSub.TextSize = 9
+      phSub.TextColor3 = Color3.fromRGB(112, 129, 162)
+      phSub.TextWrapped = true
+      phSub.TextXAlignment = Enum.TextXAlignment.Center
+      phSub.TextYAlignment = Enum.TextYAlignment.Top
+      phSub.Parent = ph
+      searchPhTitle, searchPhSub = phTitle, phSub
+      RefreshSearchPlaceholder()
+    end
     for i = 1, #data do
       local r = data[i]
       local row = Instance.new("Frame")
-      row.Size = UDim2.new(1, -8, 0, 44)
+      row.Size = UDim2.new(1, -8, 0, 40)
       row.BackgroundTransparency = 1
       row.Parent = list
       local rowBtn = Instance.new("TextButton")
@@ -4447,8 +4609,8 @@ end
       rowStroke.Parent = rowBtn
       local fav = IsFavorite(r.code)
       local titleLb = Instance.new("TextLabel")
-      titleLb.Size = UDim2.new(1, -20, 0, 21)
-      titleLb.Position = UDim2.new(0, 11, 0, 4)
+      titleLb.Size = UDim2.new(1, -68, 0, 18)
+      titleLb.Position = UDim2.new(0, 10, 0, 3)
       titleLb.BackgroundTransparency = 1
       titleLb.Text = r.title
       titleLb.TextColor3 = Color3.fromRGB(236, 241, 252)
@@ -4457,33 +4619,105 @@ end
       titleLb.TextXAlignment = Enum.TextXAlignment.Left
       titleLb.TextTruncate = Enum.TextTruncate.AtEnd
       titleLb.Parent = rowBtn
+      local durPill = Instance.new("Frame")
+      durPill.Position = UDim2.new(1, -51, 0, 3)
+      durPill.Size = UDim2.new(0, 43, 0, 16)
+      durPill.BackgroundColor3 = Color3.fromRGB(27, 36, 57)
+      durPill.BorderSizePixel = 0
+      durPill.Parent = rowBtn
+      Corner(durPill, 8)
+      local durLb = Instance.new("TextLabel")
+      durLb.Size = UDim2.new(1, 0, 1, 0)
+      durLb.BackgroundTransparency = 1
+      durLb.Text = "--:--"
+      durLb.Font = Enum.Font.GothamBold
+      durLb.TextSize = 9
+      durLb.TextColor3 = Color3.fromRGB(162, 186, 228)
+      durLb.Parent = durPill
       local codeLb = Instance.new("TextLabel")
       codeLb.Size = UDim2.new(1, -20, 0, 14)
-      codeLb.Position = UDim2.new(0, 11, 0, 24)
+      codeLb.Position = UDim2.new(0, 10, 0, 21)
       codeLb.BackgroundTransparency = 1
-      codeLb.Text = r.src .. "  ·  " .. r.code
+      codeLb.Text = ""
       codeLb.TextColor3 = Color3.fromRGB(132, 147, 178)
       codeLb.TextSize = 9
       codeLb.Font = Enum.Font.Gotham
       codeLb.TextXAlignment = Enum.TextXAlignment.Left
       codeLb.TextTruncate = Enum.TextTruncate.AtEnd
       codeLb.Parent = rowBtn
+      local function RefreshMeta()
+        local dur, up = GetRecMeta(r)
+        durLb.Text = dur and FmtTime(dur) or "--:--"
+        codeLb.Text = "来源：" .. SourceLabel(r) .. " · 上传者：" .. (up or "未标注")
+      end
+      RefreshMeta()
       rowBtn.MouseButton1Click:Connect(function() SelectRecord(r) end)
       local star = Instance.new("TextButton")
-      star.Size = UDim2.new(0, 34, 0, 34)
-      star.Position = UDim2.new(1, -38, 0, 5)
+      star.Size = UDim2.new(0, 32, 0, 32)
+      star.Position = UDim2.new(1, -37, 0, 4)
       star.BorderSizePixel = 0
       star.AutoButtonColor = true
       star.Font = Enum.Font.GothamBold
-      star.TextSize = 17
+      star.TextSize = 16
       star.Parent = row
       Corner(star, 9)
       ApplyStarStyle(star, fav)
       star.MouseButton1Click:Connect(function() ToggleFavorite(r) end)
-      rows[#rows + 1] = { btn = rowBtn, star = star, rec = r, frame = row, stroke = rowStroke, titleLb = titleLb }
+      rows[#rows + 1] = { btn = rowBtn, star = star, rec = r, frame = row, stroke = rowStroke, titleLb = titleLb, durLb = durLb, metaLb = codeLb, RefreshMeta = RefreshMeta }
     end
-    list.CanvasSize = UDim2.new(0, 0, 0, #data * 48 + 8)
+    list.CanvasSize = UDim2.new(0, 0, 0, #data * 44 + 8)
     UpdateHighlight()
+    for _, r in ipairs(data) do QueueMeta(r) end
+  end
+  QueueMeta = function(rec)
+    if closedUI or not rec or type(rec.code) ~= "string" or rec.code == "" then return end
+    if metaQueued[rec.code] then return end
+    local dur, up = GetRecMeta(rec)
+    local needDur = not dur
+    local needUp = rec.kind == "cc" and not up
+    if not (needDur or needUp) then return end
+    metaQueued[rec.code] = true
+    metaQueue[#metaQueue + 1] = CopySong(rec)
+    if metaWorking then return end
+    metaWorking = true
+    task.spawn(function()
+      while #metaQueue > 0 do
+        if closedUI or not IsRunActive() then break end
+        local x = table.remove(metaQueue, 1)
+        local cm = metaCache[x.code] or {}
+        local changed = false
+        if not (tonumber(cm.duration) and tonumber(cm.duration) > 0) then
+          local ok, events, info = pcall(LoadRecord, x)
+          if ok and type(events) == "table" and #events > 0 then
+            local d = EventsDuration(events)
+            if d > 0 then cm.duration = d; changed = true end
+          end
+          if ok and type(info) == "table" and type(info.uploader) == "string" and info.uploader ~= "" then
+            cm.uploader = info.uploader; changed = true
+          end
+        end
+        if x.kind == "cc" and not (type(cm.uploader) == "string" and cm.uploader ~= "") then
+          local page = Fetch("https://www.gangqinpu.com/cchtml/" .. tostring(x.id) .. ".htm")
+          if page then
+            local pageUp = page:match('by:%s*<a[^>]->([^<]+)</a>')
+            if not pageUp then pageUp = page:match('"contributor"%s*:%s*{[^}]-"name"%s*:%s*"([^"]+)"') end
+            if pageUp then
+              cm.uploader = HtmlDecode(pageUp):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+              changed = true
+            end
+          end
+        end
+        metaQueued[x.code] = nil
+        if changed then
+          metaCache[x.code] = cm
+          RefreshMetaForCode(x.code)
+          SaveData()
+        end
+        task.wait(0.04)
+      end
+      metaWorking = false
+      if closedUI then metaQueue = {}; metaQueued = {} end
+    end)
   end
   local function UpdateTabs()
     for k, b in pairs(tabButtons) do
@@ -4500,7 +4734,7 @@ end
     RenderList()
     if cat then
       if selected then
-        setStatus("已选: " .. selected.title .. "\n" .. selected.src .. " · " .. selected.code .. " · 点「开始弹奏」")
+        setStatus("已选: " .. selected.title .. "\n" .. RecInfoText(selected) .. " · 点「开始弹奏」")
       else
         setStatus(cat.label .. " · 随机展示 " .. #GetActiveList() .. " 首\n点选一首音乐后点「开始弹奏」")
       end
@@ -4511,7 +4745,7 @@ end
     elseif key == "result" and #results == 0 then
       setStatus(searching and "正在搜索校验..." or "输入歌名，点「搜索」\n自动校验并排除不适配版本")
     elseif selected then
-      setStatus("已选: " .. selected.title .. "\n" .. selected.src .. " · " .. selected.code)
+      setStatus("已选: " .. selected.title .. "\n" .. RecInfoText(selected))
     else
       setStatus("选择一首音乐后点「开始弹奏」")
     end
@@ -4539,6 +4773,8 @@ end
     searchSeq = searchSeq + 1
     local seq = searchSeq
     searching = true
+    searchDone = false
+    searchMsg = "正在搜索：虫虫钢琴..."
     cancelLoad = true
     results = {}
     resultSeen = {}
@@ -4546,25 +4782,35 @@ end
     activeTab = "result"
     UpdateTabs()
     RenderList()
-    setStatus("搜索中: 虫虫钢琴...")
+    setStatus("搜索中：虫虫钢琴...")
     task.spawn(function()
+      local function Alive()
+        return seq == searchSeq and not closedUI and IsRunActive()
+      end
+      local function Stage(listMsg, topMsg)
+        if not Alive() then return false end
+        searchMsg = listMsg
+        RefreshSearchPlaceholder()
+        if topMsg then setStatus(topMsg) end
+        return true
+      end
       local cc, e1 = SearchCC(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
-      setStatus("搜索中: 候选" .. #cc .. "首 | 查 BitMidi...")
+      if not Alive() then return end
+      Stage("虫虫钢琴 " .. #cc .. " 首 · 正在查询 BitMidi...", "搜索中：候选" .. #cc .. "首 | 查 BitMidi...")
       local bm, e2 = SearchBM(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
-      setStatus("搜索中: 候选" .. (#cc + #bm) .. "首 | 查 MidiWorld...")
+      if not Alive() then return end
+      Stage("BitMidi " .. #bm .. " 首 · 正在查询 MidiWorld...", "搜索中：候选" .. (#cc + #bm) .. "首 | 查 MidiWorld...")
       local mw, e3 = SearchMW(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
-      setStatus("搜索中: 候选" .. (#cc + #bm + #mw) .. "首 | 查 MidiCities...")
+      if not Alive() then return end
+      Stage("MidiWorld " .. #mw .. " 首 · 正在查询 MidiCities...", "搜索中：候选" .. (#cc + #bm + #mw) .. "首 | 查 MidiCities...")
       local mc, e4 = SearchMC(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
-      setStatus("搜索中: 候选" .. (#cc + #bm + #mw + #mc) .. "首 | 查 Mutopia...")
+      if not Alive() then return end
+      Stage("MidiCities " .. #mc .. " 首 · 正在查询 Mutopia...", "搜索中：候选" .. (#cc + #bm + #mw + #mc) .. "首 | 查 Mutopia...")
       local mp, e5 = SearchMP(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
-      setStatus("搜索中: 候选" .. (#cc + #bm + #mw + #mc + #mp) .. "首 | 查 Mfiles...")
+      if not Alive() then return end
+      Stage("Mutopia " .. #mp .. " 首 · 正在查询 Mfiles...", "搜索中：候选" .. (#cc + #bm + #mw + #mc + #mp) .. "首 | 查 Mfiles...")
       local mf, e6 = SearchMF(q)
-      if seq ~= searchSeq or closedUI or not IsRunActive() then return end
+      if not Alive() then return end
       local cands = {}
       local groups = { cc, bm, mw, mc, mp, mf }
       for i = 1, 4 do
@@ -4578,16 +4824,26 @@ end
       local checked, rejected, failed = 0, 0, 0
       local lastFail = nil
       if total > 0 then
-        setStatus("找到候选" .. total .. "首\n校验可弹 0/" .. maxTry .. " ...")
+        Stage("找到候选 " .. total .. " 首\n正在校验可弹版本 0/" .. maxTry, "找到候选" .. total .. "首\n校验可弹 0/" .. maxTry .. " ...")
+      else
+        Stage("各来源暂未返回候选曲目", "搜索中：未找到候选")
       end
       for i = 1, total do
         if #results >= 8 or checked >= maxTry then break end
-        if seq ~= searchSeq or closedUI or not IsRunActive() then return end
+        if not Alive() then return end
         local r = cands[i]
         checked = checked + 1
         local ok, events, info = pcall(LoadRecord, r)
-        if seq ~= searchSeq or closedUI or not IsRunActive() then return end
+        if not Alive() then return end
         if ok and type(events) == "table" and #events > 0 then
+          local d = EventsDuration(events)
+          local up = (type(info) == "table" and type(info.uploader) == "string" and info.uploader ~= "") and info.uploader or nil
+          if d > 0 then r.duration = d end
+          if up then r.uploader = up end
+          local dm = metaCache[r.code] or {}
+          if d > 0 then dm.duration = d end
+          if up then dm.uploader = up end
+          if dm.duration or dm.uploader then metaCache[r.code] = dm end
           AddResults({ r })
         else
           local reasonText = ok and tostring(info or "") or tostring(events or "")
@@ -4599,30 +4855,39 @@ end
             lastFail = reasonText
           end
         end
-        if seq ~= searchSeq or closedUI or not IsRunActive() then return end
+        if not Alive() then return end
         if #results < 8 and checked < maxTry then
-          setStatus("校验可弹 " .. checked .. "/" .. maxTry .. "\n通过 " .. #results .. " · 排除 " .. (rejected + failed))
+          local valMsg = "校验可弹 " .. checked .. "/" .. maxTry .. "\n通过 " .. #results .. " · 排除 " .. (rejected + failed)
+          searchMsg = valMsg
+          RefreshSearchPlaceholder()
+          setStatus(valMsg)
         end
       end
       searching = false
-      if working then return end
+      searchDone = true
+      local finalMsg
       if #results == 0 then
         local err = e1 or e2 or e3 or e4 or e5 or e6
         if total == 0 then
-          setStatus("无适配结果 · 候选 虫" .. #cc .. " B" .. #bm .. " MW" .. #mw .. " MC" .. #mc .. " MP" .. #mp .. " MF" .. #mf .. "\n" .. (err and tostring(err):sub(1, 32) or "已过滤简易/移调/无关版本"))
+          finalMsg = "无适配结果 · 候选 虫" .. #cc .. " B" .. #bm .. " MW" .. #mw .. " MC" .. #mc .. " MP" .. #mp .. " MF" .. #mf .. "\n" .. (err and tostring(err):sub(1, 32) or "已过滤简易/移调/无关版本")
         elseif rejected == 0 and failed > 0 then
-          setStatus("校验失败\n" .. tostring(lastFail or "网络或曲谱下载失败"):sub(1, 34))
+          finalMsg = "校验失败\n" .. tostring(lastFail or "网络或曲谱下载失败"):sub(1, 34)
         else
           local line2 = "已校验" .. checked .. "首 · 排除" .. rejected .. "首"
           if failed > 0 then line2 = line2 .. " · 失败" .. failed .. "首" end
-          setStatus("没有可弹结果\n" .. line2)
+          finalMsg = "没有可弹结果\n" .. line2
         end
       else
         local line2 = "校验" .. checked .. "/" .. maxTry .. " · 已排除" .. rejected .. "首"
         if failed > 0 then line2 = line2 .. " · 失败" .. failed .. "首" end
         line2 = line2 .. " · 候选" .. total .. "首"
-        setStatus("搜索完成 可弹" .. #results .. "首\n" .. line2)
+        finalMsg = "搜索完成 可弹" .. #results .. "首\n" .. line2
       end
+      searchMsg = finalMsg
+      if activeTab == "result" then RenderList() end
+      SaveData()
+      if working then return end
+      setStatus(finalMsg)
     end)
   end
   local function PlayRecord(rec, events)
@@ -4638,7 +4903,7 @@ end
     local token = pianoToken
     local last = events[#events]
     local totalDur = math.max(0, (tonumber(last[1]) or 0) + (tonumber(last[2]) or 0))
-    local titleText = "[" .. rec.src .. "] " .. rec.title .. " · " .. rec.code
+    local titleText = "[" .. SourceLabel(rec) .. "] " .. rec.title
     local warmShapes = {
       { 25, 29, 32, 36 },
       { 25, 27, 29, 32 },
@@ -4782,7 +5047,7 @@ end
     if pianoPlaying then
       if playingRec and playingRec.code == selected.code then
         local rem = RemainingSeconds()
-        setStatus("这首正在播放中" .. (rem ~= nil and (" · 剩余 " .. FmtTime(rem)) or "") .. "\n编码 " .. playingRec.code)
+        setStatus("这首正在播放中" .. (rem ~= nil and (" · 剩余 " .. FmtTime(rem)) or "") .. "\n" .. RecInfoText(playingRec))
         return
       end
       if playingRec and not skipConfirm then
@@ -4800,7 +5065,7 @@ end
     cancelLoad = false
     loadingRec = rec
     UpdateNowBar()
-    setStatus("准备弹奏: " .. rec.title .. "\n编码 " .. rec.code .. " · 读取/校验中...")
+    setStatus("准备弹奏: " .. rec.title .. "\n" .. RecInfoText(rec) .. " · 读取/校验中...")
     task.spawn(function()
       local ok, events, info = pcall(LoadRecord, rec)
       working = false
@@ -4842,6 +5107,16 @@ end
         return
       end
       if #events == 0 then setStatus("失败: 没有可播放音符"); return end
+      local d = EventsDuration(events)
+      local up = (type(info) == "table" and type(info.uploader) == "string" and info.uploader ~= "") and info.uploader or nil
+      local dm = metaCache[rec.code] or {}
+      if d > 0 then dm.duration = d; rec.duration = d end
+      if up then dm.uploader = up; rec.uploader = up end
+      if dm.duration or dm.uploader then
+        metaCache[rec.code] = dm
+        RefreshMetaForCode(rec.code)
+        SaveData()
+      end
       PlayRecord(rec, events)
     end)
   end
@@ -4962,6 +5237,9 @@ end
     miniDiscTxt = nil
     if miniGui then pcall(function() miniGui:Destroy() end); miniGui = nil end
     miniBar = nil
+    metaQueue = {}
+    metaQueued = {}
+    metaWorking = false
     for i = 1, #conns do pcall(function() conns[i]:Disconnect() end) end
     conns = {}
     if gui then pcall(function() gui:Destroy() end); gui = nil end
@@ -5115,7 +5393,7 @@ end
     bodyFrame.Parent = panel
     local searchRow = Instance.new("Frame")
     searchRow.Position = UDim2.new(0, 14, 0, 8)
-    searchRow.Size = UDim2.new(1, -28, 0, 34)
+    searchRow.Size = UDim2.new(1, -28, 0, 32)
     searchRow.BackgroundTransparency = 1
     searchRow.Parent = bodyFrame
     box = Instance.new("TextBox")
@@ -5150,21 +5428,90 @@ end
     searchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     searchBtn.Parent = searchRow
     Corner(searchBtn, 10)
+    local filterRow = Instance.new("Frame")
+    filterRow.Name = "ExcludeFilters"
+    filterRow.Position = UDim2.new(0, 14, 0, 42)
+    filterRow.Size = UDim2.new(1, -28, 0, 20)
+    filterRow.BackgroundTransparency = 1
+    filterRow.Parent = bodyFrame
+    local filterLbl = Instance.new("TextLabel")
+    filterLbl.Position = UDim2.new(0, 2, 0, 0)
+    filterLbl.Size = UDim2.new(0, 28, 1, 0)
+    filterLbl.BackgroundTransparency = 1
+    filterLbl.Text = "排除"
+    filterLbl.Font = Enum.Font.GothamBold
+    filterLbl.TextSize = 9
+    filterLbl.TextColor3 = Color3.fromRGB(126, 142, 174)
+    filterLbl.TextXAlignment = Enum.TextXAlignment.Left
+    filterLbl.Parent = filterRow
+    local filterDefs = {
+      { "ckey", "C调" },
+      { "easy", "简易版" },
+      { "transpose", "移调版" },
+      { "adapt", "改编版" },
+    }
+    local filterChips = {}
+    local function UpdateFilterUI()
+      for i = 1, #filterDefs do
+        local key, label = filterDefs[i][1], filterDefs[i][2]
+        local chip = filterChips[key]
+        if chip then
+          local on = excludeState[key] == true
+          chip.Text = (on and "✓ " or "") .. label
+          chip.BackgroundColor3 = on and Color3.fromRGB(28, 66, 60) or Color3.fromRGB(18, 25, 40)
+          chip.TextColor3 = on and Color3.fromRGB(126, 236, 194) or Color3.fromRGB(116, 132, 160)
+          local st = chip:FindFirstChildOfClass("UIStroke")
+          if st then
+            st.Color = on and Color3.fromRGB(58, 158, 132) or Color3.fromRGB(38, 49, 72)
+            st.Transparency = on and 0.25 or 0.5
+          end
+        end
+      end
+    end
+    for i = 1, #filterDefs do
+      local key, label = filterDefs[i][1], filterDefs[i][2]
+      local chip = Instance.new("TextButton")
+      chip.Position = UDim2.new(0, 30 + (i - 1) * 113, 0, 0)
+      chip.Size = UDim2.new(0, 108, 1, 0)
+      chip.BackgroundColor3 = Color3.fromRGB(18, 25, 40)
+      chip.BorderSizePixel = 0
+      chip.AutoButtonColor = false
+      chip.Font = Enum.Font.GothamBold
+      chip.TextSize = 9
+      chip.Text = "✓ " .. label
+      chip.TextColor3 = Color3.fromRGB(126, 236, 194)
+      chip.Parent = filterRow
+      Corner(chip, 7)
+      local chipStroke = Instance.new("UIStroke")
+      chipStroke.Thickness = 1
+      chipStroke.Color = Color3.fromRGB(58, 158, 132)
+      chipStroke.Transparency = 0.25
+      chipStroke.Parent = chip
+      filterChips[key] = chip
+      chip.MouseButton1Click:Connect(function()
+        excludeState[key] = not excludeState[key]
+        UpdateFilterUI()
+        SaveData()
+        local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
+        if activeTab == "result" and q ~= "" then DoSearch() end
+      end)
+    end
+    UpdateFilterUI()
     statusLabel = Instance.new("TextLabel")
-    statusLabel.Position = UDim2.new(0, 16, 0, 46)
-    statusLabel.Size = UDim2.new(1, -32, 0, 27)
+    statusLabel.Position = UDim2.new(0, 16, 0, 64)
+    statusLabel.Size = UDim2.new(1, -32, 0, 20)
     statusLabel.BackgroundTransparency = 1
     statusLabel.Text = currentStatus
     statusLabel.Font = Enum.Font.Gotham
-    statusLabel.TextSize = 10
+    statusLabel.TextSize = 9
     statusLabel.TextColor3 = Color3.fromRGB(145, 160, 190)
     statusLabel.TextXAlignment = Enum.TextXAlignment.Left
     statusLabel.TextYAlignment = Enum.TextYAlignment.Top
     statusLabel.TextWrapped = true
     statusLabel.Parent = bodyFrame
     local nav = Instance.new("Frame")
-    nav.Position = UDim2.new(0, 14, 0, 78)
-    nav.Size = UDim2.new(0, 94, 0, 198)
+    nav.Position = UDim2.new(0, 14, 0, 86)
+    nav.Size = UDim2.new(0, 94, 0, 194)
     nav.BackgroundColor3 = Color3.fromRGB(15, 21, 35)
     nav.BorderSizePixel = 0
     nav.Parent = bodyFrame
@@ -5200,8 +5547,8 @@ end
       b.MouseButton1Click:Connect(function() SetTab(key) end)
     end
     list = Instance.new("ScrollingFrame")
-    list.Position = UDim2.new(0, 114, 0, 78)
-    list.Size = UDim2.new(1, -128, 0, 198)
+    list.Position = UDim2.new(0, 114, 0, 86)
+    list.Size = UDim2.new(1, -128, 0, 194)
     list.BackgroundColor3 = Color3.fromRGB(11, 16, 27)
     list.BorderSizePixel = 0
     list.ScrollBarThickness = 3
@@ -5620,18 +5967,19 @@ end
     miniCloseBtn.Parent = miniBar
     Corner(miniCloseBtn, 12)
     local miniProgBg = Instance.new("Frame")
-    miniProgBg.Position = UDim2.new(0, 8, 1, -5)
-    miniProgBg.Size = UDim2.new(1, -16, 0, 2)
+    miniProgBg.Position = UDim2.new(0, 12, 1, -7)
+    miniProgBg.Size = UDim2.new(1, -24, 0, 4)
     miniProgBg.BackgroundColor3 = Color3.fromRGB(42, 50, 88)
     miniProgBg.BorderSizePixel = 0
+    miniProgBg.ClipsDescendants = true
     miniProgBg.Parent = miniBar
-    Corner(miniProgBg, 1)
+    Corner(miniProgBg, 2)
     miniProgress = Instance.new("Frame")
     miniProgress.Size = UDim2.new(0, 0, 1, 1)
     miniProgress.BackgroundColor3 = Color3.fromRGB(180, 150, 255)
     miniProgress.BorderSizePixel = 0
     miniProgress.Parent = miniProgBg
-    Corner(miniProgress, 1)
+    Corner(miniProgress, 2)
     local miniProgGrad = Instance.new("UIGradient")
     miniProgGrad.Color = ColorSequence.new({
       ColorSequenceKeypoint.new(0, Color3.fromRGB(100, 150, 255)),
