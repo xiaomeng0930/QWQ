@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.0"
+local SCRIPT_VERSION = "4.4.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -3345,14 +3345,18 @@ if t:find("指法", 1, true) then s = s + 6 end
 return s
 end
 local function SearchCC(q)
-local body, err = Fetch("https://www.gangqinpu.com/search/0_" .. UrlEncode(q) .. "_1.htm")
-if not body then return {}, err, 0 end
-local out, seen, rawCount = {}, {}, 0
+local out, seen, rawCount, lastErr = {}, {}, 0, nil
+local page = 1
+while true do
+local body, err = Fetch("https://www.gangqinpu.com/search/0_" .. UrlEncode(q) .. "_" .. page .. ".htm")
+if not body then lastErr = err; break end
+local added = 0
 for block in body:gmatch('<li[^>]*>(.-)</li>') do
 local id, title = block:match('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"')
 if id and not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
+added = added + 1
 local up = block:match('by:%s*<a[^>]->([^<]+)</a>')
 if up then up = HtmlDecode(up):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
 local tone = block:match('调性：%s*<a[^>]->([^<]+)</a>')
@@ -3363,29 +3367,45 @@ local flags = FlagCCTitle(title, tone)
 out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, uploader = up, tone = tone, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
-if #out == 0 then
+if added == 0 and rawCount == 0 then
 for id, title in body:gmatch('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"') do
 if not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
+added = added + 1
 title = HtmlDecode(title):gsub("%s*钢琴谱$", ""):gsub("%s+", " ")
 local flags = FlagCCTitle(title, nil)
 out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, title = title, url = "https://www.gangqinpu.com/cchtml/" .. id .. ".htm", score = CCScore(title), ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
 end
+if added == 0 then break end
+page = page + 1
+if not body:find("_" .. tostring(page) .. ".htm", 1, true) then break end
+end
+if #out == 0 and rawCount == 0 and lastErr then return {}, lastErr, 0 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
 local function SearchBM(q)
-local body, err = Fetch("https://bitmidi.com/api/midi/search?q=" .. UrlEncode(q))
-if not body then return {}, err, 0 end
-local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
-if not ok then return {}, "解析失败", 0 end
-local list = data and data.result and data.result.results
-if type(list) ~= "table" then return {}, nil, 0 end
 local out, rawCount = {}, 0
+local page, pageTotal = 0, 1
+while page < pageTotal do
+local body, err = Fetch("https://bitmidi.com/api/midi/search?q=" .. UrlEncode(q) .. "&page=" .. page)
+if not body then
+if page == 0 then return {}, err, 0 end
+break
+end
+local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+if not ok then
+if page == 0 then return {}, "解析失败", 0 end
+break
+end
+local result = data and data.result
+local list = result and result.results
+if type(list) ~= "table" then break end
+local pt = tonumber(result.pageTotal)
+if pt and pt > 0 then pageTotal = pt end
 for i = 1, #list do
 local x = list[i]
 if type(x) == "table" and x.downloadUrl then
@@ -3397,31 +3417,46 @@ if name ~= "" and IsRelevant(q, name) then
 local score = 0
 if Lower(name):find("piano", 1, true) then score = score + 20 end
 local flags = FlagMidiTitle(name)
-out[#out + 1] = { code = "BM-" .. tostring(x.id or i), src = "BitMidi", kind = "bm", id = tostring(x.id or i), title = name, url = u, score = score, ord = i, flags = flags, clean = not HasAnyFlag(flags) }
-if #out >= 20 then break end
+local xid = x.id
+if xid == nil then xid = tostring(page) .. "_" .. tostring(i) end
+out[#out + 1] = { code = "BM-" .. tostring(xid), src = "BitMidi", kind = "bm", id = tostring(xid), title = name, url = u, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
 end
 end
+end
+page = page + 1
 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
 return out, nil, rawCount
 end
 local function SearchMW(q)
-local body, err = Fetch("https://www.midiworld.com/search/?q=" .. UrlEncode(q))
-if not body then return {}, err, 0 end
 local out, rawCount, seen = {}, 0, {}
+local page = 1
+while true do
+local url = page == 1 and ("https://www.midiworld.com/search/?q=" .. UrlEncode(q)) or ("https://www.midiworld.com/search/" .. page .. "/?q=" .. UrlEncode(q))
+local body, err = Fetch(url)
+if not body then
+if page == 1 then return {}, err, 0 end
+break
+end
+local added = 0
 for title, id in body:gmatch('<li>%s*([^<]-)%s*%-%s*<a href="https://www%.midiworld%.com/download/(%d+)"') do
 if not seen[id] then
 seen[id] = true
 rawCount = rawCount + 1
+added = added + 1
 title = HtmlDecode(title):gsub("%s+", " ")
 if #title > 0 and IsRelevant(q, title) then
 local score = 0
 if Lower(title):find("piano", 1, true) then score = score + 20 end
 local flags = FlagMidiTitle(title)
 out[#out + 1] = { code = "MW-" .. id, src = "MidiWorld", kind = "mw", id = id, title = title, url = "https://www.midiworld.com/download/" .. id, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
-if #out >= 20 then break end
 end
 end
+end
+if added == 0 then break end
+local nextPage = page + 1
+if not body:find("/search/" .. tostring(nextPage) .. "/", 1, true) then break end
+page = nextPage
 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
 return out, nil, rawCount
@@ -3454,7 +3489,7 @@ end
 end
 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-while #out > 20 do table.remove(out) end
+
 return out, nil, rawCount
 end
 local MF_PAGES = {
@@ -3496,7 +3531,7 @@ end
 end
 if #out == 0 and rawCount == 0 and lastErr then return {}, lastErr, 0 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-while #out > 20 do table.remove(out) end
+
 return out, nil, rawCount
 end
 local function SearchMC(q)
@@ -3525,7 +3560,7 @@ end
 end
 end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-while #out > 20 do table.remove(out) end
+
 return out, nil, rawCount
 end
 local function MapEvents(raw)
@@ -4309,6 +4344,7 @@ end
   local searchMsg = ""
   local lastGroups = nil
   local searchCache = {}
+  local lastResultsRender = 0
   local searchPhTitle, searchPhSub = nil, nil
   local metaQueue, metaQueued, metaWorking = {}, {}, false
   local working = false
@@ -4933,13 +4969,21 @@ end
     end
   end
   local function AddResults(items)
+    local addedAny = false
     for _, r in ipairs(items) do
       if r.code and not resultSeen[r.code] then
         resultSeen[r.code] = true
         results[#results + 1] = r
+        addedAny = true
       end
     end
-    if activeTab == "result" then RenderList() end
+    if addedAny and activeTab == "result" then
+      local now = os.clock()
+      if #results <= 1 or now - lastResultsRender >= 1.5 then
+        lastResultsRender = now
+        RenderList()
+      end
+    end
   end
   local function RemoveResult(code)
     for i = #results, 1, -1 do
@@ -4952,40 +4996,46 @@ end
   local function BuildCandidates(groups)
     local cands = {}
     local assigned = {}
-    if AllFiltersOff() then
-      local ordered = {}
-      for g = 1, #groups do
-        local copy = {}
-        for i = 1, #groups[g] do copy[i] = groups[g][i] end
-        table.sort(copy, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
-        ordered[g] = copy
-      end
-      local added, round = 0, 1
-      while added < 36 do
+    local function AppendRoundRobin(listGroups)
+      local round = 1
+      while true do
         local any = false
-        for g = 1, #ordered do
-          local x = ordered[g][round]
+        for g = 1, #listGroups do
+          local x = listGroups[g][round]
           if x then
-            if PassesFilter(x) then
-              cands[#cands + 1] = x
-              assigned[x] = true
-              added = added + 1
-            end
             any = true
-            if added >= 36 then break end
+            if not assigned[x] then
+              assigned[x] = true
+              cands[#cands + 1] = x
+            end
           end
         end
         if not any then break end
         round = round + 1
       end
-    else
-      local cleanGroups = {}
+    end
+    if AllFiltersOff() then
+      local ordered = {}
       for g = 1, #groups do
-        local cg = {}
+        local copy = {}
+        for i = 1, #groups[g] do
+          local x = groups[g][i]
+          if PassesFilter(x) then copy[#copy + 1] = x end
+        end
+        table.sort(copy, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+        ordered[g] = copy
+      end
+      AppendRoundRobin(ordered)
+    else
+      local cleanGroups, otherGroups = {}, {}
+      for g = 1, #groups do
+        local cg, og = {}, {}
         local src = groups[g]
         for i = 1, #src do
           local x = src[i]
-          if x.clean and PassesFilter(x) then cg[#cg + 1] = x end
+          if PassesFilter(x) then
+            if x.clean then cg[#cg + 1] = x else og[#og + 1] = x end
+          end
         end
         if #cg > 1 then
           table.sort(cg, function(a, b)
@@ -4993,44 +5043,12 @@ end
             return (a.ord or 0) < (b.ord or 0)
           end)
         end
+        table.sort(og, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
         cleanGroups[g] = cg
+        otherGroups[g] = og
       end
-      local added, round = 0, 1
-      while added < 14 do
-        local any = false
-        for g = 1, #cleanGroups do
-          local x = cleanGroups[g][round]
-          if x then
-            cands[#cands + 1] = x
-            assigned[x] = true
-            added = added + 1
-            any = true
-            if added >= 14 then break end
-          end
-        end
-        if not any then break end
-        round = round + 1
-      end
-      for _, key in ipairs({ "easy", "transpose", "adapt", "ckey", "other" }) do
-        local listed, taken = {}, 0
-        for r = 1, 20 do
-          for g = 1, #groups do
-            local x = groups[g][r]
-            if x and x.flags and x.flags[key] and PassesFilter(x) and not assigned[x] then
-              listed[#listed + 1] = x
-            end
-          end
-        end
-        for i = 1, #listed do
-          if taken >= 2 then break end
-          local x = listed[i]
-          if not assigned[x] then
-            assigned[x] = true
-            cands[#cands + 1] = x
-            taken = taken + 1
-          end
-        end
-      end
+      AppendRoundRobin(cleanGroups)
+      AppendRoundRobin(otherGroups)
     end
     return cands
   end
@@ -5113,7 +5131,7 @@ end
         Stage("各来源暂未返回候选曲目", "搜索中：未找到候选")
       end
       for i = 1, total do
-        if #results >= 8 or checked >= maxTry then break end
+        if checked >= maxTry then break end
         if not Alive() then return end
         local r = cands[i]
         checked = checked + 1
@@ -5131,7 +5149,7 @@ end
           end
         end
         if not Alive() then return end
-        if #results < 8 and checked < maxTry then
+        if checked < maxTry then
           local valMsg = "校验可弹 " .. checked .. "/" .. maxTry .. "\n通过 " .. #results .. " · 排除 " .. (rejected + failed)
           searchMsg = valMsg
           RefreshSearchPlaceholder()
@@ -5186,7 +5204,6 @@ end
       results[#results + 1] = r
     end
     for i = 1, #cands do
-      if #results >= 8 then break end
       local r = cands[i]
       local e = searchCache[r.code]
       if e then
@@ -5200,7 +5217,7 @@ end
         pending[#pending + 1] = r
       end
     end
-    local needWork = #results < 8 and #pending > 0
+    local needWork = #pending > 0
     if not needWork then
       refiltering = false
       searchDone = true
@@ -5219,19 +5236,16 @@ end
         return seq == searchSeq and not closedUI and IsRunActive()
       end
       for i = 1, #pending do
-        if #results >= 8 then break end
         if not Alive() then return end
         local r = pending[i]
         if not resultSeen[r.code] then
           local ok, events, info = pcall(LoadRecord, r)
           if not Alive() then return end
           if RecordResult(r, ok, events, info) then AddResults({ r }) end
-          if #results < 8 then
-            local pMsg = "按当前筛选校验 " .. i .. "/" .. #pending .. "\n已通过 " .. #results .. " 首"
-            searchMsg = pMsg
-            if activeTab == "result" and #results == 0 then RefreshSearchPlaceholder() end
-            setStatus("正在按新筛选补全\n已通过 " .. #results .. " 首")
-          end
+          local pMsg = "按当前筛选校验 " .. i .. "/" .. #pending .. "\n已通过 " .. #results .. " 首"
+          searchMsg = pMsg
+          if activeTab == "result" and #results == 0 then RefreshSearchPlaceholder() end
+          setStatus("正在按新筛选补全\n已通过 " .. #results .. " 首")
         end
       end
       if not Alive() then return end
@@ -5390,7 +5404,7 @@ end
   end
   StartSelected = function(skipConfirm)
     if closedUI or confirmOpen then return end
-    if searching then setStatus("正在搜索校验中，请稍等\n完成后只显示能弹的版本"); return end
+    if searching and not selected then setStatus("正在搜索校验中，请稍等\n完成后会显示全部可弹版本"); return end
     if not selected then
       setStatus(activeTab == "result" and (searching and "还在搜索，请稍等" or "没有选中的搜索结果") or "先点选一首音乐")
       return
