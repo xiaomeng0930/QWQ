@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.6.3"
+local SCRIPT_VERSION = "4.6.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2311,6 +2311,27 @@ local function PianoAssistRestoreUI()
   pianoAssistHidden = {}
   pianoAssistStyled = {}
 end
+local pianoKeyLayerGui = nil
+local pianoKeyLayerOrig = nil
+local function PianoKeysLowerLayer(gui)
+  if not gui then return end
+  pcall(function()
+    if pianoKeyLayerGui ~= gui then
+      pianoKeyLayerGui = gui
+      pianoKeyLayerOrig = gui.DisplayOrder
+    end
+    if gui.DisplayOrder ~= -1 then gui.DisplayOrder = -1 end
+  end)
+end
+local function PianoKeysRestoreLayer()
+  local gui = pianoKeyLayerGui
+  local orig = pianoKeyLayerOrig
+  pianoKeyLayerGui = nil
+  pianoKeyLayerOrig = nil
+  if gui and gui.Parent and orig ~= nil then
+    pcall(function() gui.DisplayOrder = orig end)
+  end
+end
 local function PianoAssistApply(gui, exitBtn)
   local keep = {}
   local anc = exitBtn
@@ -2472,6 +2493,11 @@ PianoEnsureRangeListener()
 local function PianoAssistStep()
   local pg = player:FindFirstChild("PlayerGui")
   local gui = pg and pg:FindFirstChild("PianoGui")
+  if gui then
+    PianoKeysLowerLayer(gui)
+  else
+    PianoKeysRestoreLayer()
+  end
   local env = gui and FindPianoEnv() or nil
   local active = env and env.PlayingEnabled == true
   local wasSeat = pianoSeatActive
@@ -2550,6 +2576,7 @@ TrackCleanup(function()
   pianoAssistExit = nil
   pianoAssistActive = false
   pianoSeatActive = false
+  PianoKeysRestoreLayer()
   PianoAssistRestoreCamera()
 end)
 end
@@ -4324,7 +4351,7 @@ end
         end
         return out
       end
-      writefile(LibraryFile, HttpService:JSONEncode({ recent = pack(recent), favorites = pack(favorites), hideKeys = pianoHideKeys ~= false, showRange = pianoShowRange ~= false, unlockView = pianoUnlockView ~= false, lurker = false, exclude = excludeState, meta = metaCache }))
+      writefile(LibraryFile, HttpService:JSONEncode({ recent = pack(recent), favorites = pack(favorites), hideKeys = pianoHideKeys ~= false, showRange = pianoShowRange ~= false, unlockView = (not pianoLurkerMode) and (pianoUnlockView ~= false), lurker = false, exclude = excludeState, meta = metaCache }))
     end)
   end
   local function FindIn(list, code)
@@ -6325,17 +6352,17 @@ end
       tick.TextColor3 = Color3.fromRGB(86, 235, 166)
       tick.ZIndex = 43
       tick.Parent = box
-      return row, tick
+      return row, tick, lbl
     end
     local hideKeysRow, hideKeysTick = MakeSettingOption(14, "隐藏钢琴键")
     local showRangeRow, showRangeTick = MakeSettingOption(72, "显示范围圈")
-    local unlockViewRow, unlockViewTick = MakeSettingOption(130, "取消锁定视角")
+    local unlockViewRow, unlockViewTick, unlockViewLabel = MakeSettingOption(130, "取消锁定视角")
     local lurkerRow, lurkerTick = MakeSettingOption(188, "露手模式")
     local lurkerDesc = Instance.new("TextLabel")
     lurkerDesc.Position = UDim2.new(0, 16, 0, 240)
-    lurkerDesc.Size = UDim2.new(1, -32, 0, 100)
+    lurkerDesc.Size = UDim2.new(1, -32, 0, 136)
     lurkerDesc.BackgroundTransparency = 1
-    lurkerDesc.Text = "露手模式默认关闭。选好歌曲并开始后，只隐藏脚本界面，等待 5 秒再弹奏。\n不改钢琴层级、不改游戏设置、移位锁和键位；演奏时视角由「取消锁定视角」单独控制，离开钢琴后自动回到正常角色视角。\n演奏中想停止只能从钢琴座位下来，离开后会自动停止并恢复脚本界面。"
+    lurkerDesc.Text = "露手模式默认关闭。选好歌曲并开始后，只隐藏脚本界面，等待 5 秒再弹奏。\n露手模式开启时「取消锁定视角」会自动关闭且无法勾选，关闭露手后才能重新打开。\n钢琴键显示时会放到游戏按钮和脚本界面下方，不挡点击；离开钢琴后自动回到正常角色视角。\n演奏中想停止只能从钢琴座位下来，离开后会自动停止并恢复脚本界面。"
     lurkerDesc.Font = Enum.Font.Gotham
     lurkerDesc.TextSize = 11
     lurkerDesc.TextColor3 = Color3.fromRGB(154, 166, 190)
@@ -6346,7 +6373,11 @@ end
     local function UpdateSettingsUI()
       hideKeysTick.Text = pianoHideKeys and "✓" or ""
       showRangeTick.Text = pianoShowRange and "✓" or ""
+      if pianoLurkerMode then pianoUnlockView = false end
       unlockViewTick.Text = pianoUnlockView and "✓" or ""
+      unlockViewTick.TextColor3 = pianoLurkerMode and Color3.fromRGB(70, 82, 106) or Color3.fromRGB(86, 235, 166)
+      unlockViewLabel.TextColor3 = pianoLurkerMode and Color3.fromRGB(92, 104, 128) or Color3.fromRGB(226, 234, 250)
+      unlockViewRow.BackgroundColor3 = pianoLurkerMode and Color3.fromRGB(11, 16, 27) or Color3.fromRGB(15, 21, 35)
       lurkerTick.Text = pianoLurkerMode and "✓" or ""
     end
     UpdateSettingsUI()
@@ -6397,12 +6428,14 @@ end
       UpdateSettingsUI()
     end)
     conns[#conns + 1] = unlockViewRow.MouseButton1Click:Connect(function()
+      if pianoLurkerMode then return end
       pianoUnlockView = not pianoUnlockView
       SaveData()
       UpdateSettingsUI()
     end)
     conns[#conns + 1] = lurkerRow.MouseButton1Click:Connect(function()
       pianoLurkerMode = not pianoLurkerMode
+      if pianoLurkerMode then pianoUnlockView = false end
       SaveData()
       UpdateSettingsUI()
     end)
