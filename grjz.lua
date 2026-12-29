@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.24"
+local SCRIPT_VERSION = "4.2.25"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -136,6 +136,20 @@ if game and game.IsLoaded then
   end
 end
 CleanOldUI()
+pcall(function()
+  local cam = game:GetService("Workspace").CurrentCamera
+  if not cam then return end
+  for _, c in ipairs(cam:GetChildren()) do
+    local target = nil
+    if c:IsA("Folder") then
+      local b = c:FindFirstChild("Body")
+      if b and b:IsA("BasePart") and b.Material == Enum.Material.Glass and b.Size.Z <= 0.05 then target = c end
+    elseif c:IsA("BasePart") and c.Material == Enum.Material.Glass and c.Name == "Body" and c.Size.Z <= 0.05 then
+      target = c
+    end
+    if target then pcall(function() target:Destroy() end) end
+  end
+end)
 task.wait(0.15)
 if getgenv then
   getgenv().AnimeRunId = RUN_ID
@@ -270,6 +284,15 @@ if typeof(winduiSrc) ~= "string" or #winduiSrc < 1000 then
 end
 if typeof(winduiSrc) ~= "string" then return end
 local WindUI = loadstring(winduiSrc)()
+pcall(function()
+  if WindUI and type(WindUI.ToggleAcrylic) == "function" then
+    local OrigToggleAcrylic = WindUI.ToggleAcrylic
+    WindUI.ToggleAcrylic = function(self, enabled)
+      if enabled then return end
+      return OrigToggleAcrylic(self, false)
+    end
+  end
+end)
 pcall(function()
   if WindUI.ScreenGui then WindUI.ScreenGui.Enabled = false end
   if WindUI.NotificationGui then WindUI.NotificationGui.Enabled = false end
