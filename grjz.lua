@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.1"
+local SCRIPT_VERSION = "4.8.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9882,8 +9882,9 @@ MinigameTab:Toggle({
           if #wins >= 2 then return c.x, c.y, "double" end
         end
       end
-      local vcfMove = findVCF(b, me, 10, t0 + 0.28, nowFn, allowFrame)
+      local vcfMove, vcfAborted = findVCF(b, me, 10, t0 + 0.28, nowFn, allowFrame)
       if vcfMove then return vcfMove.x, vcfMove.y, "vcf" end
+      local hardHint = vcfAborted == true
       local oppDouble = nil
       for i = 1, scanLimit do
         allowFrame()
@@ -9905,6 +9906,7 @@ MinigameTab:Toggle({
       for i = 1, math.min(#cells, 14) do rootMoves[#rootMoves + 1] = cells[i] end
       local deadline = t0 + 0.9
       local aborted = false
+      local hard = hardHint
       local nodes = 0
       local function negamax(side, depth, alpha, beta)
         nodes = nodes + 1
@@ -9956,6 +9958,8 @@ MinigameTab:Toggle({
         local alpha = -INF
         local localBest = nil
         local localScore = -INF
+        local bestRootScore = -INF
+        local secondRootScore = -INF
         for i = 1, #rootMoves do
           allowFrame()
           local c = rootMoves[i]
@@ -9968,17 +9972,29 @@ MinigameTab:Toggle({
           end
           b[c.idx] = 0
           if aborted then break end
+          if score > bestRootScore then
+            secondRootScore = bestRootScore
+            bestRootScore = score
+          elseif score > secondRootScore then
+            secondRootScore = score
+          end
           if score > localScore then
             localScore = score
             localBest = c
           end
           if score > alpha then alpha = score end
         end
-        if localBest and not aborted then bestMove = localBest end
-        if aborted then break end
+        if aborted then
+          if d == 6 then hard = true end
+          break
+        end
+        if localBest then bestMove = localBest end
+        if d == 6 and secondRootScore > -INF and (bestRootScore - secondRootScore) < 80 then
+          hard = true
+        end
         if localScore >= WIN_SCORE - 1000 then break end
       end
-      return bestMove.x, bestMove.y, "search"
+      return bestMove.x, bestMove.y, "search", hard
     end
     
     return AI
@@ -10023,7 +10039,7 @@ MinigameTab:Toggle({
         return
       end
       local board = boardFromState(cur)
-      local x, y, reason = GomokuAI.choose(board, side, not practice)
+      local x, y, reason, hard = GomokuAI.choose(board, side, not practice)
       if not gomokuEnabled or token ~= gomokuToken or not IsRunActive() then
         if gomokuPlanKey == key then gomokuPlanKey = nil end
         return
@@ -10072,6 +10088,10 @@ MinigameTab:Toggle({
           elseif moveCount >= 33 then
             target = target + 0.2 + math.random() * 0.6
           end
+        end
+        if hard then
+          local hardTarget = 4.0 + math.random() * 2.0
+          if target < hardTarget then target = hardTarget end
         end
         local remain = 45
         if type(cur.TurnEndsAt) == "number" then
