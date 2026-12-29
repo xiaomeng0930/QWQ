@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.3"
+local SCRIPT_VERSION = "4.4.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1754,7 +1754,7 @@ local function ServerHop(mode)
         teleportService:Teleport(game.PlaceId, player)
         return
       end
-      local label = mode == "high" and "人多" or "人少"
+      local label = mode == "high" and "最多" or "最少"
       WindUI:Notify({ Title = "传送服务器", Content = "正在查找" .. label .. "的服务器…", Duration = 2 })
       local order = mode == "high" and "Desc" or "Asc"
       local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=" .. order .. "&limit=100"
@@ -1794,8 +1794,8 @@ local function ServerHop(mode)
     end
   end)
 end
-MainTab:Button({ Title = "传送到人多的服务器", Callback = function() ServerHop("high") end })
-MainTab:Button({ Title = "传送到人少的服务器", Callback = function() ServerHop("low") end })
+MainTab:Button({ Title = "传送到人最多的服务器", Callback = function() ServerHop("high") end })
+MainTab:Button({ Title = "传送到人最少的服务器", Callback = function() ServerHop("low") end })
 MainTab:Button({ Title = "传送到新服务器", Callback = function() ServerHop("new") end })
 task.spawn(function()
   local jobFrame = nil
