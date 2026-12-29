@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.4.2"
+local SCRIPT_VERSION = "4.4.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1739,6 +1739,64 @@ MainTab:Button({
     end)
   end
 })
+local serverHopRunning = false
+local function ServerHop(mode)
+  if serverHopRunning then
+    WindUI:Notify({ Title = "传送服务器", Content = "正在传送中 请稍候", Duration = 2 })
+    return
+  end
+  serverHopRunning = true
+  task.spawn(function()
+    local ok, err = pcall(function()
+      local teleportService = game:GetService("TeleportService")
+      if mode == "new" then
+        WindUI:Notify({ Title = "传送服务器", Content = "正在前往新服务器…", Duration = 3 })
+        teleportService:Teleport(game.PlaceId, player)
+        return
+      end
+      local label = mode == "high" and "人多" or "人少"
+      WindUI:Notify({ Title = "传送服务器", Content = "正在查找" .. label .. "的服务器…", Duration = 2 })
+      local order = mode == "high" and "Desc" or "Asc"
+      local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=" .. order .. "&limit=100"
+      local raw = game:HttpGet(url)
+      local data = game:GetService("HttpService"):JSONDecode(raw)
+      local list = type(data) == "table" and data.data or nil
+      if type(list) ~= "table" then error("服务器列表格式异常") end
+      local current = string.lower(tostring(game.JobId or ""))
+      local best, bestCount = nil, nil
+      local bestPositive, bestPositiveCount = nil, nil
+      for _, s in ipairs(list) do
+        if type(s) == "table" then
+          local id = tostring(s.id or "")
+          local playing = tonumber(s.playing) or 0
+          local maxPlayers = tonumber(s.maxPlayers) or tonumber(s.capacity) or 0
+          local joinable = id ~= "" and string.lower(id) ~= current and (maxPlayers <= 0 or playing < maxPlayers)
+          if joinable then
+            if mode == "high" then
+              if not best or playing > bestCount then best, bestCount = { id = id }, playing end
+            else
+              if not best or playing < bestCount then best, bestCount = { id = id }, playing end
+              if playing > 0 and (not bestPositive or playing < bestPositiveCount) then
+                bestPositive, bestPositiveCount = { id = id }, playing
+              end
+            end
+          end
+        end
+      end
+      if mode == "low" and bestPositive then best, bestCount = bestPositive, bestPositiveCount end
+      if not best then error("没有找到可进入的" .. label .. "服务器") end
+      WindUI:Notify({ Title = "传送服务器", Content = "正在前往" .. label .. "服务器（" .. tostring(bestCount) .. " 人）…", Duration = 3 })
+      teleportService:TeleportToPlaceInstance(game.PlaceId, best.id, player)
+    end)
+    serverHopRunning = false
+    if not ok then
+      WindUI:Notify({ Title = "传送服务器", Content = "传送失败：" .. tostring(err):sub(1, 80), Duration = 4 })
+    end
+  end)
+end
+MainTab:Button({ Title = "传送到人多的服务器", Callback = function() ServerHop("high") end })
+MainTab:Button({ Title = "传送到人少的服务器", Callback = function() ServerHop("low") end })
+MainTab:Button({ Title = "传送到新服务器", Callback = function() ServerHop("new") end })
 task.spawn(function()
   local jobFrame = nil
   for _ = 1, 100 do
