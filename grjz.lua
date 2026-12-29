@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.7.0"
+local SCRIPT_VERSION = "4.7.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9173,6 +9173,8 @@ local armWrestlingSide = nil
 local armWrestlingMyScore = nil
 local armWrestlingOppScore = nil
 local armWrestlingRemaining = nil
+local armWrestlingConsecutiveMisses = 0
+local armWrestlingCountedMissId = nil
 local armWrestlingPlanId = nil
 local armWrestlingPlanMiss = false
 local armWrestlingMissSawHit = false
@@ -9193,6 +9195,8 @@ local function StopArmWrestling()
   armWrestlingMyScore = nil
   armWrestlingOppScore = nil
   armWrestlingRemaining = nil
+  armWrestlingConsecutiveMisses = 0
+  armWrestlingCountedMissId = nil
   armWrestlingPlanId = nil
   armWrestlingPlanMiss = false
   armWrestlingMissSawHit = false
@@ -9209,6 +9213,9 @@ end
 local function CanArmWrestlingMiss()
   local lead = GetArmWrestlingLead()
   if lead == nil or lead < 3 then return false end
+  local remaining = armWrestlingRemaining
+  if type(remaining) == "number" and remaining <= 10 then return false end
+  if armWrestlingConsecutiveMisses >= 2 then return false end
   return true
 end
 local function ShouldArmWrestlingMiss(skill)
@@ -9310,7 +9317,13 @@ MinigameTab:Toggle({
         table.insert(armWrestlingConns, roundState.OnClientEvent:Connect(function(data)
           if not armWrestlingEnabled or not IsRunActive() then return end
           if type(data) ~= "table" then return end
-          if type(data.state) == "string" then armWrestlingState = data.state end
+          if type(data.state) == "string" then
+            armWrestlingState = data.state
+            if data.state == "Countdown" then
+              armWrestlingConsecutiveMisses = 0
+              armWrestlingCountedMissId = nil
+            end
+          end
           if type(data.practice) == "boolean" then
             armWrestlingPractice = data.practice
           elseif data.state == "Countdown" then
@@ -9361,9 +9374,17 @@ MinigameTab:Toggle({
           end
           if armWrestlingSent then return end
           if now < skill.Start then return end
-          local function fireAt(t)
+          local function fireAt(t, missed)
             armWrestlingSent = true
             armWrestlingLastFire = now
+            if missed then
+              if armWrestlingCountedMissId ~= skill.Id then
+                armWrestlingCountedMissId = skill.Id
+                armWrestlingConsecutiveMisses = armWrestlingConsecutiveMisses + 1
+              end
+            else
+              armWrestlingConsecutiveMisses = 0
+            end
             clickRequest:FireServer(skill.Id, t, getAngle(skill, t))
           end
           local doMiss = armWrestlingPlanMiss and armWrestlingPlanId == skill.Id
@@ -9374,12 +9395,12 @@ MinigameTab:Toggle({
               return
             end
             if armWrestlingMissSawHit then
-              fireAt(now)
+              fireAt(now, true)
               return
             end
             local start = tonumber(skill.Start) or now
             if now - start > 1.5 then
-              fireAt(now)
+              fireAt(now, true)
             end
             return
           end
