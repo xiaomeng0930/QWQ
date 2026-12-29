@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.28"
+local SCRIPT_VERSION = "4.2.29"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -30,6 +30,14 @@ end
 local function IsRunActive()
   if not getgenv then return true end
   return getgenv().AnimeRunId == RUN_ID
+end
+local function CopyDiag(text)
+  text = tostring(text or "")
+  pcall(function()
+    if type(setrbxclipboard) == "function" then setrbxclipboard(text)
+    elseif type(toclipboard) == "function" then toclipboard(text)
+    elseif type(setclipboard) == "function" then setclipboard(text) end
+  end)
 end
 local function TrackConn(conn)
   if conn and getgenv then
@@ -155,6 +163,18 @@ if getgenv then
   getgenv().AnimeRunId = RUN_ID
   getgenv().AnimeConns = {}
 end
+pcall(function()
+  local sc = game:GetService("ScriptContext")
+  if getgenv then
+    local old = getgenv().AnimeErrDiag
+    if old then pcall(function() old:Disconnect() end) end
+    local conn = sc.Error:Connect(function(msg, trace)
+      if not IsRunActive() then return end
+      CopyDiag("[grjz " .. SCRIPT_VERSION .. "][ERR ScriptContext] " .. tostring(msg) .. "\n" .. tostring(trace))
+    end)
+    getgenv().AnimeErrDiag = conn
+  end
+end)
 local OldFolder = "AnimeUI"
 local function RemoveOldFolder(path)
   pcall(function()
@@ -2709,6 +2729,19 @@ local OpenPianoLibrary = (function()
     local last = events[#events]
     return math.max(0, (tonumber(last[1]) or 0) + (tonumber(last[2]) or 0))
   end
+  local function CaptureErr(tag, err)
+    local msg = "[grjz " .. SCRIPT_VERSION .. "][ERR " .. tostring(tag) .. "] " .. tostring(err)
+    CopyDiag(msg)
+  end
+  local function Guard(tag, fn)
+    return function(...)
+      local ok, err = xpcall(fn, function(e)
+        if debug and debug.traceback then return tostring(e) .. "\n" .. debug.traceback("", 2) end
+        return tostring(e)
+      end, ...)
+      if not ok then CaptureErr(tag, err) end
+    end
+  end
   local function SourceLabel(rec)
     local kind = rec and tostring(rec.kind or "")
     if kind == "cc" then return "虫虫钢琴" end
@@ -4651,7 +4684,7 @@ end
         codeLb.Text = "来源：" .. SourceLabel(r) .. " · 上传者：" .. (up or "未标注")
       end
       RefreshMeta()
-      rowBtn.MouseButton1Click:Connect(function() SelectRecord(r) end)
+      rowBtn.MouseButton1Click:Connect(Guard("SelectRecord", function() SelectRecord(r) end))
       local star = Instance.new("TextButton")
       star.Size = UDim2.new(0, 32, 0, 32)
       star.Position = UDim2.new(1, -37, 0, 4)
@@ -4662,7 +4695,7 @@ end
       star.Parent = row
       Corner(star, 9)
       ApplyStarStyle(star, fav)
-      star.MouseButton1Click:Connect(function() ToggleFavorite(r) end)
+      star.MouseButton1Click:Connect(Guard("Favorite", function() ToggleFavorite(r) end))
       rows[#rows + 1] = { btn = rowBtn, star = star, rec = r, frame = row, stroke = rowStroke, titleLb = titleLb, durLb = durLb, metaLb = codeLb, RefreshMeta = RefreshMeta }
     end
     list.CanvasSize = UDim2.new(0, 0, 0, #data * 44 + 8)
@@ -4680,7 +4713,7 @@ end
     metaQueue[#metaQueue + 1] = CopySong(rec)
     if metaWorking then return end
     metaWorking = true
-    task.spawn(function()
+    task.spawn(Guard("MetaThread", function()
       while #metaQueue > 0 do
         if closedUI or not IsRunActive() then break end
         local x = table.remove(metaQueue, 1)
@@ -4717,7 +4750,7 @@ end
       end
       metaWorking = false
       if closedUI then metaQueue = {}; metaQueued = {} end
-    end)
+    end))
   end
   local function UpdateTabs()
     for k, b in pairs(tabButtons) do
@@ -4783,7 +4816,7 @@ end
     UpdateTabs()
     RenderList()
     setStatus("搜索中：虫虫钢琴...")
-    task.spawn(function()
+    task.spawn(Guard("SearchThread", function()
       local function Alive()
         return seq == searchSeq and not closedUI and IsRunActive()
       end
@@ -4888,7 +4921,7 @@ end
       SaveData()
       if working then return end
       setStatus(finalMsg)
-    end)
+    end))
   end
   local function PlayRecord(rec, events)
     if closedUI then return end
@@ -5066,7 +5099,7 @@ end
     loadingRec = rec
     UpdateNowBar()
     setStatus("准备弹奏: " .. rec.title .. "\n" .. RecInfoText(rec) .. " · 读取/校验中...")
-    task.spawn(function()
+    task.spawn(Guard("StartThread", function()
       local ok, events, info = pcall(LoadRecord, rec)
       working = false
       if loadingRec == rec then loadingRec = nil end
@@ -5118,7 +5151,7 @@ end
         SaveData()
       end
       PlayRecord(rec, events)
-    end)
+    end))
   end
   local BASE_W, BASE_H = 520, 376
   local COLLAPSED_W, COLLAPSED_H = 240, 44
@@ -5164,12 +5197,12 @@ end
       lastTopbarCheck = 0
       topbarCovered = TopbarCoversMini()
       if not topbarCovered then miniGui.Enabled = true end
-      task.delay(0.12, function()
+      task.delay(0.12, Guard("TopbarRecheck", function()
         if closedUI or not miniBaseEnabled or not miniGui then return end
         lastTopbarCheck = 0
         topbarCovered = TopbarCoversMini()
         miniGui.Enabled = not topbarCovered
-      end)
+      end))
     end
     if not want then
       panel.Visible = true
@@ -5488,13 +5521,13 @@ end
       chipStroke.Transparency = 0.25
       chipStroke.Parent = chip
       filterChips[key] = chip
-      chip.MouseButton1Click:Connect(function()
+      chip.MouseButton1Click:Connect(Guard("Filter", function()
         excludeState[key] = not excludeState[key]
         UpdateFilterUI()
         SaveData()
         local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
         if activeTab == "result" and q ~= "" then DoSearch() end
-      end)
+      end))
     end
     UpdateFilterUI()
     statusLabel = Instance.new("TextLabel")
@@ -5544,7 +5577,7 @@ end
       b.Parent = nav
       Corner(b, 7)
       tabButtons[key] = b
-      b.MouseButton1Click:Connect(function() SetTab(key) end)
+      b.MouseButton1Click:Connect(Guard("Tab", function() SetTab(key) end))
     end
     list = Instance.new("ScrollingFrame")
     list.Position = UDim2.new(0, 114, 0, 86)
@@ -5733,12 +5766,12 @@ end
     if cam then
       conns[#conns + 1] = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function() FitToScreen() end)
     end
-    conns[#conns + 1] = searchBtn.MouseButton1Click:Connect(DoSearch)
-    conns[#conns + 1] = box.FocusLost:Connect(function(enterPressed)
+    conns[#conns + 1] = searchBtn.MouseButton1Click:Connect(Guard("Search", DoSearch))
+    conns[#conns + 1] = box.FocusLost:Connect(Guard("SearchEnter", function(enterPressed)
       if enterPressed then DoSearch() end
-    end)
-    conns[#conns + 1] = startBtn.MouseButton1Click:Connect(function() StartSelected(false) end)
-    conns[#conns + 1] = stopBtn.MouseButton1Click:Connect(function()
+    end))
+    conns[#conns + 1] = startBtn.MouseButton1Click:Connect(Guard("Start", function() StartSelected(false) end))
+    conns[#conns + 1] = stopBtn.MouseButton1Click:Connect(Guard("Stop", function()
       CloseConfirm()
       cancelLoad = true
       searchSeq = searchSeq + 1
@@ -5748,7 +5781,7 @@ end
       ClearPlaying()
       UpdateNowBar()
       setStatus("已停止")
-    end)
+    end))
     conns[#conns + 1] = settingsBtn.MouseButton1Click:Connect(function()
       ShowSettingsPage(not settingsPage.Visible)
     end)
@@ -5767,10 +5800,10 @@ end
       SaveData()
       UpdateSettingsUI()
     end)
-    conns[#conns + 1] = collapseBtn.MouseButton1Click:Connect(function()
+    conns[#conns + 1] = collapseBtn.MouseButton1Click:Connect(Guard("Collapse", function()
       ShowSettingsPage(false)
       SetCollapsed(not collapsed)
-    end)
+    end))
     conns[#conns + 1] = RunService.Heartbeat:Connect(function()
       if closedUI then return end
       if miniGui then
@@ -5787,12 +5820,12 @@ end
       end
       UpdateNowBar()
     end)
-    conns[#conns + 1] = closeBtn.MouseButton1Click:Connect(function()
+    conns[#conns + 1] = closeBtn.MouseButton1Click:Connect(Guard("Close", function()
       ShowSettingsPage(false)
       SetCollapsed(true, true)
       miniBaseEnabled = false
       if miniGui then miniGui.Enabled = false end
-    end)
+    end))
     conns[#conns + 1] = RunService.RenderStepped:Connect(function(dt)
       if not eqFrame or not miniGui or not miniGui.Enabled then return end
       local active = playingRec and pianoPlaying and pianoToken == playingToken
@@ -5986,14 +6019,14 @@ end
       ColorSequenceKeypoint.new(1, Color3.fromRGB(214, 110, 245)),
     })
     miniProgGrad.Parent = miniProgress
-    conns[#conns + 1] = miniOpenBtn.MouseButton1Click:Connect(function()
+    conns[#conns + 1] = miniOpenBtn.MouseButton1Click:Connect(Guard("MiniOpen", function()
       SetCollapsed(not collapsed)
-    end)
-    conns[#conns + 1] = miniCloseBtn.MouseButton1Click:Connect(function()
+    end))
+    conns[#conns + 1] = miniCloseBtn.MouseButton1Click:Connect(Guard("MiniClose", function()
       SetCollapsed(true, true)
       miniBaseEnabled = false
       if miniGui then miniGui.Enabled = false end
-    end)
+    end))
     FitToScreen()
     task.defer(FitToScreen)
     SetTab("result")
