@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.2.27"
+local SCRIPT_VERSION = "4.2.28"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -4499,13 +4499,6 @@ end
       end
     end
   end
-  local function SelectRecord(rec)
-    selected = rec
-    UpdateHighlight()
-    if rec then
-      setStatus("已选: " .. rec.title .. "\n" .. RecInfoText(rec) .. " · 点「开始弹奏」")
-    end
-  end
   local QueueMeta
   local function GetRecMeta(rec)
     local m = metaCache[rec.code]
@@ -4525,6 +4518,13 @@ end
     local parts = { "来源：" .. SourceLabel(rec), "上传者：" .. (up or "未标注") }
     if dur then parts[#parts + 1] = FmtTime(dur) end
     return table.concat(parts, " · ")
+  end
+  local function SelectRecord(rec)
+    selected = rec
+    UpdateHighlight()
+    if rec then
+      setStatus("已选: " .. rec.title .. "\n" .. RecInfoText(rec) .. " · 点「开始弹奏」")
+    end
   end
   local function RefreshSearchPlaceholder()
     if not searchPhTitle or not searchPhSub then return end
