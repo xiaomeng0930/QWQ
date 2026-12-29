@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.3.7"
+local SCRIPT_VERSION = "4.3.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2743,7 +2743,7 @@ local OpenPianoLibrary = (function()
   local UIS = UserInputService
   local CacheDir = Folder .. "/piano_cache"
   local LibraryFile = Folder .. "/piano_library.json"
-  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true }
+  local excludeState = { ckey = true, easy = true, transpose = true, adapt = true, other = true }
   local metaCache = {}
   local function EventsDuration(events)
     if type(events) ~= "table" or #events == 0 then return 0 end
@@ -3290,7 +3290,7 @@ end
 local function FlagMidiTitle(title)
 local f = {}
 local tl = Lower(title or "")
-if HitAny(tl, MIDI_BAD_WORDS) then f.always = true end
+if HitAny(tl, MIDI_BAD_WORDS) then f.other = true end
 if HitAny(tl, MIDI_EASY_WORDS) then f.easy = true end
 if HitAny(tl, MIDI_TRANSPOSE_WORDS) then f.transpose = true end
 return f
@@ -3302,12 +3302,15 @@ end
 local function PassesFilter(rec)
 local f = rec and rec.flags
 if not f then return true end
-if f.always then return false end
 if f.ckey and excludeState.ckey then return false end
 if f.easy and excludeState.easy then return false end
 if f.transpose and excludeState.transpose then return false end
 if f.adapt and excludeState.adapt then return false end
+if f.other and excludeState.other then return false end
 return true
+end
+local function AllFiltersOff()
+return not excludeState.ckey and not excludeState.easy and not excludeState.transpose and not excludeState.adapt and not excludeState.other
 end
 local function CCScore(t)
 local s = 0
@@ -3351,12 +3354,16 @@ out[#out + 1] = { code = "CC-" .. id, src = "虫虫", kind = "cc", id = id, titl
 end
 end
 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 8 do table.remove(out) end
+end
+while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
 local function SearchBM(q)
@@ -3379,15 +3386,19 @@ local score = 0
 if Lower(name):find("piano", 1, true) then score = score + 20 end
 local flags = FlagMidiTitle(name)
 out[#out + 1] = { code = "BM-" .. tostring(x.id or i), src = "BitMidi", kind = "bm", id = tostring(x.id or i), title = name, url = u, score = score, ord = i, flags = flags, clean = not HasAnyFlag(flags) }
-if #out >= 8 then break end
+if #out >= 20 then break end
 end
 end
 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
+end
 return out, nil, rawCount
 end
 local function SearchMW(q)
@@ -3404,15 +3415,19 @@ local score = 0
 if Lower(title):find("piano", 1, true) then score = score + 20 end
 local flags = FlagMidiTitle(title)
 out[#out + 1] = { code = "MW-" .. id, src = "MidiWorld", kind = "mw", id = id, title = title, url = "https://www.midiworld.com/download/" .. id, score = score, ord = rawCount, flags = flags, clean = not HasAnyFlag(flags) }
-if #out >= 8 then break end
+if #out >= 20 then break end
 end
 end
 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
+end
 return out, nil, rawCount
 end
 local function SearchMP(q)
@@ -3442,12 +3457,16 @@ end
 end
 end
 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 8 do table.remove(out) end
+end
+while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
 local MF_PAGES = {
@@ -3488,12 +3507,16 @@ end
 end
 end
 if #out == 0 and rawCount == 0 and lastErr then return {}, lastErr, 0 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 8 do table.remove(out) end
+end
+while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
 local function SearchMC(q)
@@ -3521,12 +3544,16 @@ out[#out + 1] = { code = "MC-" .. id, src = "MidiCities", kind = "mc", id = id, 
 end
 end
 end
+if AllFiltersOff() then
+table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+else
 table.sort(out, function(a, b)
 if a.clean ~= b.clean then return a.clean end
 if a.score ~= b.score then return a.score > b.score end
 return a.ord < b.ord
 end)
-while #out > 8 do table.remove(out) end
+end
+while #out > 20 do table.remove(out) end
 return out, nil, rawCount
 end
 local function MapEvents(raw)
@@ -4912,7 +4939,7 @@ end
     elseif key == "fav" and #favorites == 0 then
       setStatus("还没有收藏音乐\n点歌曲右侧 ☆ 收藏")
     elseif key == "result" and #results == 0 then
-      setStatus(searching and "正在搜索校验..." or "输入歌名，点「搜索」\n自动校验并排除不适配版本")
+      setStatus(searching and "正在搜索校验..." or "输入歌名，点「搜索」\n排除项：打勾=排除，取消=允许")
     elseif selected then
       setStatus("已选: " .. selected.title .. "\n" .. RecInfoText(selected))
     else
@@ -4981,50 +5008,79 @@ end
       local mf, e6 = SearchMF(q)
       if not Alive() then return end
       local groups = { cc, bm, mw, mc, mp, mf }
-      local cleanGroups = {}
-      for g = 1, #groups do
-        local cg = {}
-        local src = groups[g]
-        for i = 1, #src do
-          local x = src[i]
-          if x.clean and not (x.flags and x.flags.always) then cg[#cg + 1] = x end
-        end
-        cleanGroups[g] = cg
-      end
       local cands = {}
-      local added, round = 0, 1
-      while added < 14 do
-        local any = false
-        for g = 1, #cleanGroups do
-          local x = cleanGroups[g][round]
-          if x then
-            cands[#cands + 1] = x
-            added = added + 1
-            any = true
-            if added >= 14 then break end
-          end
-        end
-        if not any then break end
-        round = round + 1
-      end
       local assigned = {}
-      for _, key in ipairs({ "easy", "transpose", "adapt", "ckey" }) do
-        local listed, taken = {}, 0
-        for r = 1, 8 do
-          for g = 1, #groups do
-            local x = groups[g][r]
-            if x and x.flags and x.flags[key] and not x.flags.always and PassesFilter(x) and not assigned[x] then
-              listed[#listed + 1] = x
+      if AllFiltersOff() then
+        local ordered = {}
+        for g = 1, #groups do
+          local copy = {}
+          for i = 1, #groups[g] do copy[i] = groups[g][i] end
+          table.sort(copy, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
+          ordered[g] = copy
+        end
+        local added, round = 0, 1
+        while added < 36 do
+          local any = false
+          for g = 1, #ordered do
+            local x = ordered[g][round]
+            if x then
+              if PassesFilter(x) then
+                cands[#cands + 1] = x
+                assigned[x] = true
+                added = added + 1
+              end
+              any = true
+              if added >= 36 then break end
             end
           end
+          if not any then break end
+          round = round + 1
         end
-        for i = 1, #listed do
-          if taken >= 2 then break end
-          local x = listed[i]
-          if not assigned[x] then
-            assigned[x] = true
-            cands[#cands + 1] = x
-            taken = taken + 1
+      else
+        local cleanGroups = {}
+        for g = 1, #groups do
+          local cg = {}
+          local src = groups[g]
+          for i = 1, #src do
+            local x = src[i]
+            if x.clean then cg[#cg + 1] = x end
+          end
+          cleanGroups[g] = cg
+        end
+        local added, round = 0, 1
+        while added < 14 do
+          local any = false
+          for g = 1, #cleanGroups do
+            local x = cleanGroups[g][round]
+            if x then
+              cands[#cands + 1] = x
+              assigned[x] = true
+              added = added + 1
+              any = true
+              if added >= 14 then break end
+            end
+          end
+          if not any then break end
+          round = round + 1
+        end
+        for _, key in ipairs({ "easy", "transpose", "adapt", "ckey", "other" }) do
+          local listed, taken = {}, 0
+          for r = 1, 20 do
+            for g = 1, #groups do
+              local x = groups[g][r]
+              if x and x.flags and x.flags[key] and PassesFilter(x) and not assigned[x] then
+                listed[#listed + 1] = x
+              end
+            end
+          end
+          for i = 1, #listed do
+            if taken >= 2 then break end
+            local x = listed[i]
+            if not assigned[x] then
+              assigned[x] = true
+              cands[#cands + 1] = x
+              taken = taken + 1
+            end
           end
         end
       end
@@ -5660,6 +5716,7 @@ end
       { "easy", "简易版" },
       { "transpose", "移调版" },
       { "adapt", "改编版" },
+      { "other", "其他类型" },
     }
     local filterChips = {}
     local function UpdateFilterUI()
@@ -5679,8 +5736,8 @@ end
     for i = 1, #filterDefs do
       local key, label = filterDefs[i][1], filterDefs[i][2]
       local item = Instance.new("TextButton")
-      item.Position = UDim2.new(0, 30 + (i - 1) * 112, 0, 0)
-      item.Size = UDim2.new(0, 104, 1, 0)
+      item.Position = UDim2.new(0, 30 + (i - 1) * 91, 0, 0)
+      item.Size = UDim2.new(0, 88, 1, 0)
       item.BackgroundTransparency = 1
       item.BorderSizePixel = 0
       item.Text = ""
