@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.2"
+local SCRIPT_VERSION = "4.9.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2340,130 +2340,124 @@ if getgenv then
   end)
 end
 local airWalkEnabled = false
-local airWalkY = nil
-local airWalkJump = false
-local airWalkHeld = false
+local airWalkPlatform = nil
+local airWalkFeetOffset = nil
+local airWalkPlaced = false
 local airWalkChar = nil
-local function AirWalkJumpSpeed(hum)
-  local g = workspace.Gravity
-  if not g or g <= 0 then g = 196.2 end
-  if hum.UseJumpPower then
-    local jp = tonumber(hum.JumpPower) or 50
-    return jp
+local airWalkRayParams = nil
+
+local function AirWalkDestroyPlatform()
+  if airWalkPlatform then
+    pcall(function() airWalkPlatform:Destroy() end)
+    airWalkPlatform = nil
   end
-  local jh = tonumber(hum.JumpHeight) or 7.2
-  return math.sqrt(2 * g * jh)
 end
+
+local function AirWalkGetPlatform()
+  if airWalkPlatform and airWalkPlatform.Parent then return airWalkPlatform end
+  local p = Instance.new("Part")
+  p.Name = "AirWalkPlatform"
+  p.Anchored = true
+  p.CanCollide = true
+  p.CanTouch = false
+  p.CanQuery = false
+  p.CastShadow = false
+  p.Transparency = 1
+  p.Size = Vector3.new(12, 1, 12)
+  p.Material = Enum.Material.ForceField
+  p.TopSurface = Enum.SurfaceType.Smooth
+  p.BottomSurface = Enum.SurfaceType.Smooth
+  p.Parent = workspace
+  airWalkPlatform = p
+  return p
+end
+
 TrackConn(RunService.Heartbeat:Connect(function()
   if not airWalkEnabled then return end
   local char = player.Character
   if char ~= airWalkChar then
     airWalkChar = char
-    airWalkY = nil
-    airWalkJump = false
-    airWalkHeld = false
+    airWalkPlaced = false
+    airWalkFeetOffset = nil
+    AirWalkDestroyPlatform()
+  end
+  if airWalkRayParams then
+    airWalkRayParams.FilterDescendantsInstances = char and { char } or {}
   end
   if not char then return end
   local hum = char:FindFirstChildOfClass("Humanoid")
   local hrp = char:FindFirstChild("HumanoidRootPart")
   if not hum or not hrp or hum.Health <= 0 then
-    airWalkY = nil
-    airWalkJump = false
+    airWalkPlaced = false
+    AirWalkDestroyPlatform()
     return
   end
-
-  if hum.FloorMaterial ~= Enum.Material.Air then
-    airWalkY = nil
-    airWalkJump = false
-    airWalkHeld = false
-    return
+  if not airWalkRayParams then
+    airWalkRayParams = RaycastParams.new()
+    airWalkRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    airWalkRayParams.FilterDescendantsInstances = { char }
   end
 
-  local state = hum:GetState()
-  local vel = hrp.AssemblyLinearVelocity
+  local floor = hum.FloorMaterial
   local pos = hrp.Position
+  local vel = hrp.AssemblyLinearVelocity
 
-  if airWalkY ~= nil then
-    -- 踩住时又起跳：放开这一次，让它正常升到新的最高点再踩住
-    if vel.Y > 0.5 or state == Enum.HumanoidStateType.Jumping then
-      airWalkY = nil
-      airWalkJump = true
-      return
-    end
-
-    hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
-    if math.abs(pos.Y - airWalkY) > 0.01 then
-      hrp.CFrame = hrp.CFrame + Vector3.new(0, airWalkY - pos.Y, 0)
-    end
-    if state ~= Enum.HumanoidStateType.Running then
-      pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
-    end
-
-    -- 兜底：如果点了跳但引擎没接管，就手动给一次正常跳跃速度
-    local down = UserInputService:IsKeyDown(Enum.KeyCode.Space) or hum.Jump == true
-    if down and not airWalkHeld then
-      airWalkHeld = true
-      local spd = AirWalkJumpSpeed(hum)
-      hrp.AssemblyLinearVelocity = Vector3.new(vel.X, spd, vel.Z)
-      airWalkY = nil
-      airWalkJump = true
-      pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-      return
-    elseif not down then
-      airWalkHeld = false
+  if floor == Enum.Material.ForceField then
+    -- 站在空气平台上：平台跟着人走，不会走着走着掉出去
+    airWalkPlaced = false
+    if airWalkPlatform then
+      local pp = airWalkPlatform.Position
+      if math.abs(pos.X - pp.X) > 3 or math.abs(pos.Z - pp.Z) > 3 then
+        airWalkPlatform.Position = Vector3.new(pos.X, pp.Y, pos.Z)
+      end
     end
     return
   end
 
-  -- 没踩住：只在"跳过"的情况下，等升到最高点才踩住
-  if state == Enum.HumanoidStateType.Jumping then
-    airWalkJump = true
+  if floor ~= Enum.Material.Air then
+    -- 站在真实地面：收掉平台，记一次脚底到地面的高度差
+    airWalkPlaced = false
+    if airWalkPlatform then AirWalkDestroyPlatform() end
+    if not airWalkFeetOffset then
+      local hit = workspace:Raycast(pos, Vector3.new(0, -12, 0), airWalkRayParams)
+      if hit then airWalkFeetOffset = pos.Y - hit.Position.Y end
+    end
     return
   end
-  if vel.Y > 1 then
-    airWalkJump = true
-    return
-  end
-  if not airWalkJump or vel.Y > 0 then return end
-  airWalkY = pos.Y
 
-  hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
-  pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+  -- 空中：还在上升就不管；一开始下落（跳起顶点或走出边缘）就在脚下放平台
+  if vel.Y > 0 then return end
+  if airWalkPlaced then return end
+  local off = airWalkFeetOffset
+  if not off then
+    local hh = tonumber(hum.HipHeight) or 0
+    off = hh > 0 and (hh + 1) or 3
+  end
+  local top = pos.Y - off - 0.25
+  local p3 = AirWalkGetPlatform()
+  p3.Position = Vector3.new(pos.X, top - 0.5, pos.Z)
+  airWalkPlaced = true
 end))
 if getgenv then
   TrackCleanup(function()
     airWalkEnabled = false
-    airWalkY = nil
-    airWalkJump = false
-    airWalkHeld = false
+    airWalkPlaced = false
+    airWalkFeetOffset = nil
     airWalkChar = nil
+    AirWalkDestroyPlatform()
   end)
 end
 PlayerTab:Toggle({
   Title = "踏空行走",
-  Desc = "跳起后踩在半空可正常行走 再跳继续升高",
   Default = false,
   Callback = function(state)
     airWalkEnabled = state
-    airWalkY = nil
-    airWalkJump = false
-    airWalkHeld = false
-    if not state then
-      local char = player.Character
-      local hum = char and char:FindFirstChildOfClass("Humanoid")
-      if hum and hum.Health > 0 and hum.FloorMaterial == Enum.Material.Air then
-        pcall(function()
-          local st = hum:GetState()
-          if st == Enum.HumanoidStateType.Running then
-            hum:ChangeState(Enum.HumanoidStateType.Freefall)
-          end
-        end)
-      end
-    end
+    airWalkPlaced = false
+    airWalkFeetOffset = nil
+    AirWalkDestroyPlatform()
     WindUI:Notify({ Title = "踏空行走", Content = state and "已开启" or "已关闭", Duration = 2 })
   end
 })
-
 PlayerTab:Button({
   Title = "自杀",
   Callback = function() if player.Character then player.Character:BreakJoints() end end
