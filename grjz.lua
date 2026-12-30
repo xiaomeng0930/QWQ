@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.3"
+local SCRIPT_VERSION = "4.9.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9470,22 +9470,18 @@ PointsTab:Toggle({
       rainHarvestEnabled = false
       return
     end
+    WindUI:Notify({ Title = "积分雨收割", Content = "已开启", Duration = 2 })
     task.spawn(function()
       while rainHarvestEnabled and rainHarvestToken == token and IsRunActive() do
         local targets = FindRainHarvestTargets()
         if #targets > 0 then
           if not rainHarvestFoundNotified then
             rainHarvestFoundNotified = true
-            rainHarvestEmptyNotified = false
             WindUI:Notify({ Title = "积分雨收割", Content = "检测到积分正在拾取", Duration = 3 })
           end
           local char = player.Character
           local hrp = char and char:FindFirstChild("HumanoidRootPart")
           if hrp then pcall(HarvestDisasterRobux, hrp, targets) end
-        elseif rainHarvestFoundNotified or not rainHarvestEmptyNotified then
-          rainHarvestFoundNotified = false
-          rainHarvestEmptyNotified = true
-          WindUI:Notify({ Title = "积分雨收割", Content = "当前没有灾难/积分", Duration = 3 })
         end
         task.wait(0.05)
       end
