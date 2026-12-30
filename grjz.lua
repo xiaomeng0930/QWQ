@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.4"
+local SCRIPT_VERSION = "4.9.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9457,6 +9457,7 @@ end
 TrackCleanup(StopRainHarvest)
 PointsTab:Toggle({
   Title = "积分雨收割",
+  Desc = "有人买灾难时自动捡积分雨",
   Default = false,
   Callback = function(state)
     StopRainHarvest()
