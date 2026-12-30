@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.6"
+local SCRIPT_VERSION = "4.9.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2304,7 +2304,7 @@ TrackConn(RunService.Heartbeat:Connect(function()
 end))
 PlayerTab:Toggle({
   Title = "移动加速",
-  Desc = "可当作无限体力地冲刺",
+  Desc = "可以认为是无限体力冲刺",
   Default = false,
   Callback = function(state)
     sprintEnabled = state
