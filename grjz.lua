@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.6"
+local SCRIPT_VERSION = "4.8.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10423,70 +10423,6 @@ MinigameTab:Toggle({
     end
   })
 end)()
-
-do
-  local autoSeatEnabled = false
-  local autoSeatGeneration = 0
-  local autoSeatConn = nil
-  local function StopAutoSeat()
-    autoSeatEnabled = false
-    autoSeatGeneration = autoSeatGeneration + 1
-    if autoSeatConn then
-      pcall(function() autoSeatConn:Disconnect() end)
-      autoSeatConn = nil
-    end
-  end
-  TrackCleanup(StopAutoSeat)
-  MinigameTab:Toggle({
-    Title = "自动抢座（仅五子棋）",
-    Desc = "仅五子棋 出现入座提示自动接受 防止结束后位置被抢",
-    Default = false,
-    Callback = function(enabled)
-      StopAutoSeat()
-      if not enabled then
-        WindUI:Notify({ Title = "自动抢座", Content = "已关闭", Duration = 2 })
-        return
-      end
-      if not IsRunActive() then return end
-      autoSeatEnabled = true
-      local sessionGeneration = autoSeatGeneration
-      task.spawn(function()
-        local ReplicatedStorage = game:GetService("ReplicatedStorage")
-        local setupOk, setupErr = pcall(function()
-          local dataRemotes = ReplicatedStorage:WaitForChild("DataRemotes", 10)
-          if not dataRemotes then error("缺少 DataRemotes") end
-          local startRemotes = dataRemotes:WaitForChild("MinigameStartRemotes", 10)
-          if not startRemotes then error("缺少 MinigameStartRemotes") end
-          local seatPrompt = startRemotes:WaitForChild("SeatPrompt", 10)
-          if not seatPrompt then error("缺少 SeatPrompt") end
-          local seatResponse = startRemotes:WaitForChild("SeatResponse", 10)
-          if not seatResponse then error("缺少 SeatResponse") end
-          if not autoSeatEnabled or autoSeatGeneration ~= sessionGeneration or not IsRunActive() then return end
-          autoSeatConn = seatPrompt.OnClientEvent:Connect(function(data)
-            if not autoSeatEnabled or autoSeatGeneration ~= sessionGeneration or not IsRunActive() then return end
-            if type(data) ~= "table" then return end
-            local gameName = tostring(data.GameName or "")
-            local lowerName = string.lower(gameName)
-            if not string.find(gameName, "五子棋", 1, true) and not string.find(lowerName, "gomoku", 1, true) then return end
-            local requestId = data.RequestId
-            if type(requestId) ~= "string" or requestId == "" then return end
-            task.defer(function()
-              if not autoSeatEnabled or autoSeatGeneration ~= sessionGeneration or not IsRunActive() then return end
-              pcall(function()
-                seatResponse:FireServer(requestId, true)
-              end)
-            end)
-          end)
-          WindUI:Notify({ Title = "自动抢座", Content = "已开启（仅五子棋）", Duration = 2 })
-        end)
-        if not setupOk and autoSeatGeneration == sessionGeneration then
-          StopAutoSeat()
-          WindUI:Notify({ Title = "自动抢座", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
-        end
-      end)
-    end
-  })
-end
 
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
