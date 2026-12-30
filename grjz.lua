@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.8"
+local SCRIPT_VERSION = "4.8.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10646,6 +10646,1002 @@ MinigameTab:Toggle({
         if not setupOk and gomokuGeneration == sessionGeneration then
           StopGomoku()
           WindUI:Notify({ Title = "自动下五子棋(褚嬴附体)", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
+        end
+      end)
+    end
+  })
+end)();
+
+(function()
+  local xqEnabled = false
+  local xqConns = {}
+  local xqState = nil
+  local xqActionRemote = nil
+  local xqPlanKey = nil
+  local xqFiredKey = nil
+  local xqRetryKey = nil
+  local xqToken = 0
+  local xqGeneration = 0
+
+  local function StopXiangqi()
+    xqEnabled = false
+    xqGeneration = xqGeneration + 1
+    xqToken = xqToken + 1
+    for _, conn in ipairs(xqConns) do
+      pcall(function() conn:Disconnect() end)
+    end
+    xqConns = {}
+    xqState = nil
+    xqActionRemote = nil
+    xqPlanKey = nil
+    xqFiredKey = nil
+    xqRetryKey = nil
+  end
+  TrackCleanup(StopXiangqi)
+
+  local XiangqiAI = (function()
+  local AI = {}
+  local INF = 1000000000
+  local MATE = 500000
+  local VAL = {20000, 200, 200, 400, 900, 450, 100}
+
+  local ROW = {}
+  local COL = {}
+  for i = 1, 90 do
+    ROW[i] = (i - 1) // 9
+    COL[i] = (i - 1) % 9
+  end
+
+  local ORTH = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}
+  local DIAG = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}}
+  local HORSE_M = {
+    {-2, -1, -1, 0}, {-2, 1, -1, 0},
+    {2, -1, 1, 0}, {2, 1, 1, 0},
+    {-1, -2, 0, -1}, {1, -2, 0, -1},
+    {-1, 2, 0, 1}, {1, 2, 0, 1},
+  }
+
+  local PST = {{}, {}, {}, {}, {}, {}, {}}
+  do
+    local ZERO = {}
+    local pawn = {}
+    local horse = {}
+    local cannon = {}
+    local rook = {}
+    local rowBonus = {45, 55, 60, 55, 45, 15, 0, 0, 0, 0}
+    local colBonus = {0, 2, 5, 8, 12, 8, 5, 2, 0}
+    for i = 1, 90 do
+      ZERO[i] = 0
+      local r = ROW[i]
+      local c = COL[i]
+      pawn[i] = rowBonus[r + 1] + colBonus[c + 1]
+      local hb = 24 - math.abs(r - 4.5) * 2.4 - math.abs(c - 4) * 2.2
+      if hb < 0 then hb = 0 end
+      horse[i] = math.floor(hb)
+      local cb = 12 - math.abs(c - 4) * 2
+      if r <= 4 then cb = cb + 6 end
+      if cb < 0 then cb = 0 end
+      cannon[i] = cb
+      local rb = 8 - math.abs(c - 4) * 2
+      if rb < 0 then rb = 0 end
+      if r <= 4 then rb = rb + 8 end
+      rook[i] = rb
+    end
+    PST[1] = ZERO
+    PST[2] = ZERO
+    PST[3] = ZERO
+    PST[4] = horse
+    PST[5] = rook
+    PST[6] = cannon
+    PST[7] = pawn
+  end
+
+  local function genMoves(b, s)
+    local moves = {}
+    local n = 0
+    local sIsRed = s == 1
+    for i = 1, 90 do
+      local p = b[i]
+      if p ~= 0 and (p > 0) == sIsRed then
+        local t = p > 0 and p or -p
+        local r = ROW[i]
+        local c = COL[i]
+        if t == 1 then
+          for k = 1, 4 do
+            local nr = r + ORTH[k][1]
+            local nc = c + ORTH[k][2]
+            if nc >= 3 and nc <= 5 and ((sIsRed and nr >= 7 and nr <= 9) or ((not sIsRed) and nr >= 0 and nr <= 2)) then
+              local ti = nr * 9 + nc + 1
+              local q = b[ti]
+              if q == 0 or (q > 0) ~= sIsRed then
+                n = n + 1
+                moves[n] = i * 100 + ti
+              end
+            end
+          end
+        elseif t == 2 then
+          for k = 1, 4 do
+            local nr = r + DIAG[k][1]
+            local nc = c + DIAG[k][2]
+            if nc >= 3 and nc <= 5 and ((sIsRed and nr >= 7 and nr <= 9) or ((not sIsRed) and nr >= 0 and nr <= 2)) then
+              local ti = nr * 9 + nc + 1
+              local q = b[ti]
+              if q == 0 or (q > 0) ~= sIsRed then
+                n = n + 1
+                moves[n] = i * 100 + ti
+              end
+            end
+          end
+        elseif t == 3 then
+          for k = 1, 4 do
+            local nr = r + DIAG[k][1] * 2
+            local nc = c + DIAG[k][2] * 2
+            if nr >= 0 and nr <= 9 and nc >= 0 and nc <= 8 and ((sIsRed and nr >= 5) or (not sIsRed and nr <= 4)) then
+              local er = r + DIAG[k][1]
+              local ec = c + DIAG[k][2]
+              if b[er * 9 + ec + 1] == 0 then
+                local ti = nr * 9 + nc + 1
+                local q = b[ti]
+                if q == 0 or (q > 0) ~= sIsRed then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                end
+              end
+            end
+          end
+        elseif t == 4 then
+          for k = 1, 8 do
+            local hm = HORSE_M[k]
+            local nr = r + hm[1]
+            local nc = c + hm[2]
+            if nr >= 0 and nr <= 9 and nc >= 0 and nc <= 8 then
+              local lr = r + hm[3]
+              local lc = c + hm[4]
+              if b[lr * 9 + lc + 1] == 0 then
+                local ti = nr * 9 + nc + 1
+                local q = b[ti]
+                if q == 0 or (q > 0) ~= sIsRed then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                end
+              end
+            end
+          end
+        elseif t == 5 then
+          for k = 1, 4 do
+            local dr = ORTH[k][1]
+            local dc = ORTH[k][2]
+            local nr = r + dr
+            local nc = c + dc
+            while nr >= 0 and nr <= 9 and nc >= 0 and nc <= 8 do
+              local ti = nr * 9 + nc + 1
+              local q = b[ti]
+              if q == 0 then
+                n = n + 1
+                moves[n] = i * 100 + ti
+              else
+                if (q > 0) ~= sIsRed then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                end
+                break
+              end
+              nr = nr + dr
+              nc = nc + dc
+            end
+          end
+        elseif t == 6 then
+          for k = 1, 4 do
+            local dr = ORTH[k][1]
+            local dc = ORTH[k][2]
+            local nr = r + dr
+            local nc = c + dc
+            local jumped = false
+            while nr >= 0 and nr <= 9 and nc >= 0 and nc <= 8 do
+              local ti = nr * 9 + nc + 1
+              local q = b[ti]
+              if not jumped then
+                if q == 0 then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                else
+                  jumped = true
+                end
+              elseif q ~= 0 then
+                if (q > 0) ~= sIsRed then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                end
+                break
+              end
+              nr = nr + dr
+              nc = nc + dc
+            end
+          end
+        elseif t == 7 then
+          local fr = r + (sIsRed and -1 or 1)
+          if fr >= 0 and fr <= 9 then
+            local ti = fr * 9 + c + 1
+            local q = b[ti]
+            if q == 0 or (q > 0) ~= sIsRed then
+              n = n + 1
+              moves[n] = i * 100 + ti
+            end
+          end
+          if (sIsRed and r <= 4) or ((not sIsRed) and r >= 5) then
+            for k = -1, 1, 2 do
+              local nc = c + k
+              if nc >= 0 and nc <= 8 then
+                local ti = r * 9 + nc + 1
+                local q = b[ti]
+                if q == 0 or (q > 0) ~= sIsRed then
+                  n = n + 1
+                  moves[n] = i * 100 + ti
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    return moves
+  end
+
+  local function isInCheck(b, s, kIdx)
+    local sIsRed = s == 1
+    local kr = ROW[kIdx]
+    local kc = COL[kIdx]
+    local enemyHorse = sIsRed and -4 or 4
+    local enemyPawn = sIsRed and -7 or 7
+    for k = 1, 4 do
+      local dr = ORTH[k][1]
+      local dc = ORTH[k][2]
+      local nr = kr + dr
+      local nc = kc + dc
+      local cnt = 0
+      while nr >= 0 and nr <= 9 and nc >= 0 and nc <= 8 do
+        local p = b[nr * 9 + nc + 1]
+        if p ~= 0 then
+          cnt = cnt + 1
+          local isEnemy = (p > 0) ~= sIsRed
+          local pt = p > 0 and p or -p
+          if cnt == 1 then
+            if isEnemy and (pt == 5 or pt == 1) then
+              return true
+            end
+          else
+            if isEnemy and pt == 6 then
+              return true
+            end
+            break
+          end
+        end
+        nr = nr + dr
+        nc = nc + dc
+      end
+    end
+    for k = 1, 8 do
+      local hm = HORSE_M[k]
+      local hr = kr - hm[1]
+      local hc = kc - hm[2]
+      if hr >= 0 and hr <= 9 and hc >= 0 and hc <= 8 then
+        local p = b[hr * 9 + hc + 1]
+        if p == enemyHorse then
+          local lr = hr + hm[3]
+          local lc = hc + hm[4]
+          if b[lr * 9 + lc + 1] == 0 then
+            return true
+          end
+        end
+      end
+    end
+    local eF = sIsRed and 1 or -1
+    local pr = kr - eF
+    if pr >= 0 and pr <= 9 then
+      if b[pr * 9 + kc + 1] == enemyPawn then
+        return true
+      end
+    end
+    local eCrossed = sIsRed and kr >= 5 or ((not sIsRed) and kr <= 4)
+    if eCrossed then
+      if kc > 0 and b[kr * 9 + kc] == enemyPawn then
+        return true
+      end
+      if kc < 8 and b[kr * 9 + kc + 2] == enemyPawn then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function evaluate(b, s)
+    local score = 0
+    for i = 1, 90 do
+      local p = b[i]
+      if p > 0 then
+        score = score + VAL[p] + PST[p][i]
+      elseif p < 0 then
+        local t = -p
+        score = score - VAL[t] - PST[t][91 - i]
+      end
+    end
+    if s == 1 then
+      return score
+    end
+    return -score
+  end
+
+  local function doMove(b, king, m)
+    local f = m // 100
+    local t = m % 100
+    local piece = b[f]
+    local cap = b[t]
+    b[t] = piece
+    b[f] = 0
+    if piece == 1 then
+      local old = king[1]
+      king[1] = t
+      return cap, old
+    elseif piece == -1 then
+      local old = king[2]
+      king[2] = t
+      return cap, old
+    end
+    return cap, nil
+  end
+
+  local function undoMove(b, king, m, cap, oldK)
+    local f = m // 100
+    local t = m % 100
+    local piece = b[t]
+    b[f] = piece
+    b[t] = cap
+    if piece == 1 then
+      king[1] = oldK
+    elseif piece == -1 then
+      king[2] = oldK
+    end
+  end
+
+  local function findKing(b, v)
+    for i = 1, 90 do
+      if b[i] == v then
+        return i
+      end
+    end
+    return 0
+  end
+
+function AI.choose(b, side, timeLimit)
+    local startClock = os.clock()
+    local budget = timeLimit or 1.0
+    local deadline = startClock + budget
+    local nodes = 0
+    local aborted = false
+    local nextFrame = startClock + 0.012
+
+    local king = {findKing(b, 1), findKing(b, -1)}
+    local historyTable = {}
+    local killers = {}
+
+    local evalRed = 0
+    for i = 1, 90 do
+      local p = b[i]
+      if p > 0 then
+        evalRed = evalRed + VAL[p] + PST[p][i]
+      elseif p < 0 then
+        local t = -p
+        evalRed = evalRed - VAL[t] - PST[t][91 - i]
+      end
+    end
+
+    local function allowFrame()
+      local now = os.clock()
+      if now >= nextFrame then
+        task.wait()
+        nextFrame = os.clock() + 0.012
+      end
+    end
+
+    local function doMoveM(m)
+      local f = m // 100
+      local t = m % 100
+      local piece = b[f]
+      local cap = b[t]
+      local oldEval = evalRed
+      if piece > 0 then
+        evalRed = evalRed - PST[piece][f] + PST[piece][t]
+      else
+        local pt = -piece
+        evalRed = evalRed + PST[pt][91 - f] - PST[pt][91 - t]
+      end
+      if cap > 0 then
+        evalRed = evalRed - VAL[cap] - PST[cap][t]
+      elseif cap < 0 then
+        local ct = -cap
+        evalRed = evalRed + VAL[ct] + PST[ct][91 - t]
+      end
+      b[t] = piece
+      b[f] = 0
+      if piece == 1 then
+        local old = king[1]
+        king[1] = t
+        return cap, old, oldEval
+      elseif piece == -1 then
+        local old = king[2]
+        king[2] = t
+        return cap, old, oldEval
+      end
+      return cap, nil, oldEval
+    end
+
+    local function undoMoveM(m, cap, oldK, oldEval)
+      local f = m // 100
+      local t = m % 100
+      local piece = b[t]
+      b[f] = piece
+      b[t] = cap
+      if piece == 1 then
+        king[1] = oldK
+      elseif piece == -1 then
+        king[2] = oldK
+      end
+      evalRed = oldEval
+    end
+
+    local function qsearch(s, alpha, beta, qd, ply)
+      nodes = nodes + 1
+      if nodes % 128 == 0 then
+        allowFrame()
+        if os.clock() > deadline then
+          aborted = true
+          return 0
+        end
+      end
+      if qd <= 0 then
+        if s == 1 then
+          return evalRed
+        end
+        return -evalRed
+      end
+      local inChk = isInCheck(b, s, king[s])
+      local best
+      if not inChk then
+        if s == 1 then
+          best = evalRed
+        else
+          best = -evalRed
+        end
+        if best >= beta then
+          return best
+        end
+        if best > alpha then
+          alpha = best
+        end
+      else
+        best = -INF
+      end
+      local moves = genMoves(b, s)
+      local cand = {}
+      local cn = 0
+      if inChk then
+        for i = 1, #moves do
+          cn = cn + 1
+          cand[cn] = moves[i]
+        end
+      else
+        for i = 1, #moves do
+          local m = moves[i]
+          if b[m % 100] ~= 0 then
+            cn = cn + 1
+            cand[cn] = m
+          end
+        end
+      end
+      if cn == 0 then
+        if inChk then
+          return -MATE + ply
+        end
+        return best
+      end
+      if cn > 1 then
+        local sc = {}
+        for i = 1, cn do
+          local m = cand[i]
+          local f = m // 100
+          local t = m % 100
+          local v = b[t]
+          if v ~= 0 then
+            local vt = v > 0 and v or -v
+            local at = b[f] > 0 and b[f] or -b[f]
+            sc[m] = VAL[vt] * 10 - VAL[at]
+          else
+            sc[m] = 0
+          end
+        end
+        table.sort(cand, function(x, y)
+          return sc[x] > sc[y]
+        end)
+      end
+      local anyLegal = false
+      for i = 1, cn do
+        local m = cand[i]
+        local cap, oldK, oldEval = doMoveM(m)
+        if isInCheck(b, s, king[s]) then
+          undoMoveM(m, cap, oldK, oldEval)
+        else
+          anyLegal = true
+          local score = -qsearch(3 - s, -beta, -alpha, qd - 1, ply + 1)
+          undoMoveM(m, cap, oldK, oldEval)
+          if aborted then
+            return 0
+          end
+          if score > best then
+            best = score
+            if score > alpha then
+              alpha = score
+              if alpha >= beta then
+                break
+              end
+            end
+          end
+        end
+      end
+      if inChk and not anyLegal then
+        return -MATE + ply
+      end
+      return best
+    end
+
+    local function negamax(s, depth, alpha, beta, ply)
+      nodes = nodes + 1
+      if nodes % 128 == 0 then
+        allowFrame()
+        if os.clock() > deadline then
+          aborted = true
+          return 0
+        end
+      end
+      if ply > 0 and ply <= 14 and isInCheck(b, s, king[s]) then
+        depth = depth + 1
+      end
+      if depth <= 0 then
+        return qsearch(s, alpha, beta, 2, ply)
+      end
+      local moves = genMoves(b, s)
+      local n = #moves
+      if n > 1 then
+        local kt = killers[ply]
+        local kill1 = kt and kt[1] or nil
+        local kill2 = kt and kt[2] or nil
+        local sc = {}
+        for i = 1, n do
+          local m = moves[i]
+          local t = m % 100
+          local v = b[t]
+          if v ~= 0 then
+            local vt = v > 0 and v or -v
+            local f = m // 100
+            local p = b[f]
+            local at = p > 0 and p or -p
+            sc[m] = 100000 + VAL[vt] * 8 - VAL[at]
+          elseif m == kill1 then
+            sc[m] = 90000
+          elseif m == kill2 then
+            sc[m] = 80000
+          else
+            sc[m] = historyTable[m] or 0
+          end
+        end
+        table.sort(moves, function(x, y)
+          return sc[x] > sc[y]
+        end)
+      end
+      local best = -INF
+      local legal = 0
+      for i = 1, n do
+        local m = moves[i]
+        local cap, oldK, oldEval = doMoveM(m)
+        if isInCheck(b, s, king[s]) then
+          undoMoveM(m, cap, oldK, oldEval)
+        else
+          legal = legal + 1
+          local score = -negamax(3 - s, depth - 1, -beta, -alpha, ply + 1)
+          undoMoveM(m, cap, oldK, oldEval)
+          if aborted then
+            return 0
+          end
+          if score > best then
+            best = score
+            if score > alpha then
+              alpha = score
+              if alpha >= beta then
+                if cap == 0 then
+                  local kt = killers[ply]
+                  if not kt then
+                    killers[ply] = {m}
+                  elseif kt[1] ~= m then
+                    kt[2] = kt[1]
+                    kt[1] = m
+                  end
+                  local h = (historyTable[m] or 0) + depth * depth
+                  if h > 100000 then
+                    h = 100000
+                  end
+                  historyTable[m] = h
+                end
+                break
+              end
+            end
+          end
+        end
+      end
+      if legal == 0 then
+        return -MATE + ply
+      end
+      return best
+    end
+
+    local rootMoves = genMoves(b, side)
+    local legalRoot = {}
+    local rn = 0
+    for i = 1, #rootMoves do
+      local m = rootMoves[i]
+      local cap, oldK, oldEval = doMoveM(m)
+      if not isInCheck(b, side, king[side]) then
+        rn = rn + 1
+        legalRoot[rn] = m
+      end
+      undoMoveM(m, cap, oldK, oldEval)
+    end
+    if rn == 0 then
+      return nil
+    end
+    if rn == 1 then
+      return legalRoot[1] // 100, legalRoot[1] % 100, "only", 0, 0
+    end
+    for i = rn, 2, -1 do
+      local j = math.random(i)
+      legalRoot[i], legalRoot[j] = legalRoot[j], legalRoot[i]
+    end
+
+    local bestMove = legalRoot[1]
+    local bestScore = -INF
+    local bestDepth = 0
+    local prevScores = {}
+
+    local function rootOrder()
+      table.sort(legalRoot, function(x, y)
+        local sx = prevScores[x]
+        local sy = prevScores[y]
+        if sx == nil and sy == nil then
+          return x < y
+        elseif sx == nil then
+          return false
+        elseif sy == nil then
+          return true
+        elseif sx ~= sy then
+          return sx > sy
+        end
+        return x < y
+      end)
+    end
+
+    for d = 2, 6 do
+      if os.clock() > deadline then
+        break
+      end
+      local alpha = -INF
+      local iterBest = nil
+      local iterScore = -INF
+      local curScores = {}
+      local completed = true
+      for i = 1, rn do
+        local m = legalRoot[i]
+        local cap, oldK, oldEval = doMoveM(m)
+        local score
+        if i == 1 then
+          score = -negamax(3 - side, d - 1, -INF, INF, 1)
+        else
+          score = -negamax(3 - side, d - 1, -INF, -alpha, 1)
+        end
+        undoMoveM(m, cap, oldK, oldEval)
+        if aborted then
+          completed = false
+          break
+        end
+        curScores[m] = score
+        if score > iterScore then
+          iterScore = score
+          iterBest = m
+          if score > alpha then
+            alpha = score
+          end
+        end
+        if os.clock() > deadline then
+          completed = false
+          break
+        end
+      end
+      if not completed then
+        break
+      end
+      prevScores = curScores
+      bestMove = iterBest
+      bestScore = iterScore
+      bestDepth = d
+      rootOrder()
+      if bestScore >= MATE - 200 then
+        break
+      end
+    end
+
+    local f = bestMove // 100
+    local t = bestMove % 100
+    local reason = "normal"
+    if bestScore >= MATE - 200 then
+      reason = "mate"
+    end
+    local isCap = b[t] ~= 0
+    local cap, oldK, oldEval = doMoveM(bestMove)
+    local givesCheck = isInCheck(b, 3 - side, king[3 - side])
+    undoMoveM(bestMove, cap, oldK, oldEval)
+    if givesCheck then
+      reason = "check"
+    end
+    if isCap then
+      reason = "capture"
+    end
+    return f, t, reason, bestScore, bestDepth
+  end
+  return AI
+  end)()
+
+  local function xqBoardFromState(s)
+    local b = {}
+    for i = 1, 90 do
+      b[i] = tonumber(s.Board[i]) or 0
+    end
+    return b
+  end
+
+  local function xqStateKey(s)
+    if type(s) ~= "table" then return nil end
+    if s.Phase ~= "Running" then return nil end
+    if s.YourSide ~= 1 and s.YourSide ~= 2 then return nil end
+    if s.Turn ~= s.YourSide then return nil end
+    if type(s.Board) ~= "table" or type(s.Revision) ~= "number" then return nil end
+    if type(s.TurnEndsAt) == "number" and Workspace:GetServerTimeNow() >= s.TurnEndsAt - 0.25 then return nil end
+    return tostring(s.ArenaId) .. "|" .. tostring(s.RoundId) .. "|" .. tostring(s.Revision) .. "|" .. tostring(s.Turn)
+  end
+
+  local function xqMoveInLegal(s, from, to)
+    local list = s and s.LegalMoves
+    if type(list) ~= "table" then return nil end
+    for i = 1, #list do
+      local mv = list[i]
+      if type(mv) == "table" and tonumber(mv.From) == from and tonumber(mv.To) == to then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function xqPickLegal(s)
+    local list = s and s.LegalMoves
+    if type(list) ~= "table" then return nil, nil end
+    local side = s.YourSide
+    local candF, candT = {}, {}
+    for i = 1, #list do
+      local mv = list[i]
+      if type(mv) == "table" then
+        local f = tonumber(mv.From)
+        local t = tonumber(mv.To)
+        if f and t then
+          local p = type(s.Board) == "table" and (tonumber(s.Board[f]) or 0) or 0
+          if (side == 1 and p > 0) or (side == 2 and p < 0) then
+            candF[#candF + 1] = f
+            candT[#candT + 1] = t
+          end
+        end
+      end
+    end
+    if #candF == 0 then return nil, nil end
+    local k = math.random(1, #candF)
+    return candF[k], candT[k]
+  end
+
+  local function scheduleXiangqi()
+    if not xqEnabled or not IsRunActive() then return end
+    local actionRemote = xqActionRemote
+    if not actionRemote then return end
+    local s = xqState
+    local key = xqStateKey(s)
+    if not key or key == xqFiredKey or key == xqPlanKey then return end
+    xqPlanKey = key
+    xqToken = xqToken + 1
+    local token = xqToken
+    local side = s.YourSide
+    local practice = s.Practice == true
+    task.spawn(function()
+      local startClock = os.clock()
+      local cur = xqState
+      if xqStateKey(cur) ~= key then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      local board = xqBoardFromState(cur)
+      local remain = 45
+      if type(cur.TurnEndsAt) == "number" then
+        remain = cur.TurnEndsAt - Workspace:GetServerTimeNow()
+      end
+      local budget = practice and 0.3 or 1.15
+      local cap = remain - 2.2
+      if cap < 0.15 then cap = 0.15 end
+      if budget > cap then budget = cap end
+      local from, to, reason = XiangqiAI.choose(board, side, budget)
+      if not xqEnabled or token ~= xqToken or not IsRunActive() then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      cur = xqState
+      if xqStateKey(cur) ~= key then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      if type(cur.LegalMoves) == "table" and #cur.LegalMoves > 0 then
+        if from and to and not xqMoveInLegal(cur, from, to) then
+          from, to = nil, nil
+        end
+        if not from or not to then
+          from, to = xqPickLegal(cur)
+        end
+      end
+      if not from or not to then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      local target = 0
+      if practice then
+        target = 0.06 + math.random() * 0.12
+      else
+        local pieceCount = 0
+        for i = 1, 90 do
+          if (tonumber(cur.Board[i]) or 0) ~= 0 then pieceCount = pieceCount + 1 end
+        end
+        if reason == "mate" then
+          target = 1.0 + math.random() * 0.6
+        elseif reason == "check" then
+          target = 1.5 + math.random() * 0.9
+        elseif reason == "capture" then
+          target = 1.7 + math.random() * 0.9
+        else
+          local pace = math.random()
+          if pace < 0.3 then
+            target = 1.5 + math.random() * 0.8
+          elseif pace < 0.85 then
+            target = 2.3 + math.random() * 1.3
+          else
+            target = 3.6 + math.random() * 1.5
+          end
+          if pieceCount >= 28 then
+            target = target * 0.85
+          end
+        end
+        local maxTarget = remain - 2.5
+        if maxTarget < 0.4 then maxTarget = 0.4 end
+        if target > maxTarget then target = maxTarget end
+      end
+      local waitTime = target - (os.clock() - startClock)
+      if waitTime > 0 then task.wait(waitTime) end
+      if not xqEnabled or token ~= xqToken or not IsRunActive() then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      cur = xqState
+      if xqStateKey(cur) ~= key then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      if type(cur.TurnEndsAt) == "number" and Workspace:GetServerTimeNow() >= cur.TurnEndsAt - 0.15 then
+        if xqPlanKey == key then xqPlanKey = nil end
+        return
+      end
+      local okFire = pcall(function()
+        actionRemote:FireServer("Move", cur.ArenaId, cur.RoundId, from, to, cur.Revision)
+      end)
+      if okFire then
+        xqFiredKey = key
+        xqRetryKey = nil
+        task.delay(3, function()
+          if not xqEnabled or token ~= xqToken or not IsRunActive() then return end
+          local st = xqState
+          if st and xqStateKey(st) == key and xqActionRemote then
+            pcall(function()
+              xqActionRemote:FireServer("Snapshot", st.ArenaId, st.RoundId, nil, nil, st.Revision)
+            end)
+          end
+        end)
+      end
+      if xqPlanKey == key then xqPlanKey = nil end
+    end)
+  end
+
+  MinigameTab:Toggle({
+    Title = "自动下象棋(棋圣附体)",
+    Desc = "内置引擎 多步搜索 吃子优先 攻守兼备",
+    Default = false,
+    Callback = function(enabled)
+      StopXiangqi()
+      if not enabled then
+        WindUI:Notify({ Title = "自动下象棋(棋圣附体)", Content = "已关闭", Duration = 2 })
+        return
+      end
+      if not IsRunActive() then return end
+      xqEnabled = true
+      local sessionGeneration = xqGeneration
+      task.spawn(function()
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local setupOk, setupErr = pcall(function()
+          local dataRemotes = ReplicatedStorage:WaitForChild("DataRemotes", 10)
+          if not dataRemotes then error("缺少 DataRemotes") end
+          local xiangqi = dataRemotes:WaitForChild("Xiangqi", 10)
+          if not xiangqi then error("缺少 Xiangqi") end
+          local stateRemote = xiangqi:WaitForChild("State", 10)
+          if not stateRemote then error("缺少 State") end
+          local actionRemote = xiangqi:WaitForChild("Action", 10)
+          if not actionRemote then error("缺少 Action") end
+          if not xqEnabled or xqGeneration ~= sessionGeneration or not IsRunActive() then return end
+          xqActionRemote = actionRemote
+          table.insert(xqConns, stateRemote.OnClientEvent:Connect(function(data)
+            if not xqEnabled or xqGeneration ~= sessionGeneration or not IsRunActive() then return end
+            if type(data) ~= "table" then return end
+            if data.Kind == "Round" then
+              local accept = true
+              if xqState and xqState.RoundId == data.RoundId and type(xqState.Revision) == "number" and type(data.Revision) == "number" and data.Revision < xqState.Revision then
+                accept = false
+              end
+              if accept then
+                xqState = data
+                scheduleXiangqi()
+              end
+            elseif data.Kind == "Close" then
+              if not xqState or xqState.RoundId == data.RoundId then
+                xqState = nil
+              end
+              xqToken = xqToken + 1
+              xqPlanKey = nil
+              xqFiredKey = nil
+              xqRetryKey = nil
+            elseif data.Kind == "Notice" then
+              if xqState then
+                local key = xqStateKey(xqState)
+                if key and xqRetryKey ~= key then
+                  xqRetryKey = key
+                  xqFiredKey = nil
+                  xqPlanKey = nil
+                  xqToken = xqToken + 1
+                  local tok = xqToken
+                  task.delay(0.35, function()
+                    if xqEnabled and xqGeneration == sessionGeneration and tok == xqToken and IsRunActive() and xqActionRemote and xqState then
+                      local st = xqState
+                      pcall(function()
+                        xqActionRemote:FireServer("Snapshot", st.ArenaId, st.RoundId, nil, nil, st.Revision)
+                      end)
+                    end
+                  end)
+                end
+              end
+            end
+          end))
+          WindUI:Notify({ Title = "自动下象棋(棋圣附体)", Content = "已开启", Duration = 2 })
+          pcall(function()
+            actionRemote:FireServer("Discover")
+          end)
+        end)
+        if not setupOk and xqGeneration == sessionGeneration then
+          StopXiangqi()
+          WindUI:Notify({ Title = "自动下象棋(棋圣附体)", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
         end
       end)
     end
