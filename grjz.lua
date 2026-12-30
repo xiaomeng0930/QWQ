@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.5"
+local SCRIPT_VERSION = "4.8.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -876,10 +876,7 @@ pcall(function()
   end
 end)
 task.spawn(function()
-  while (not Window or not Window.UIElements or not Window.UIElements.Main) and IsRunActive() do task.wait(0.1) end
-  if not IsRunActive() then return end
-  while not uiReady and IsRunActive() do task.wait(0.05) end
-  if not IsRunActive() then return end
+  -- 初始化进度：圆环进度条 + 百分比（只按实际完成的步骤计算，不估算时间）
   local function IsBgJpeg(data)
     return typeof(data) == "string" and #data > 50000 and data:sub(1, 2) == string.char(255, 216)
   end
@@ -929,62 +926,235 @@ task.spawn(function()
   local needIcon = not iconOk
   local needBadge = not badgeOk
   local hadInit = (#bgNeed > 0) or needIcon or needBadge
+
   local initParent = nil
   pcall(function()
     local okH, hui = pcall(function() return gethui and gethui() or nil end)
     initParent = (okH and hui) or game:GetService("CoreGui")
-    local oldPop = initParent:FindFirstChild("GrjzBgInit")
+    local oldPop = initParent:FindFirstChild("GrjzInitSplash")
     if oldPop then oldPop:Destroy() end
+    local legacyPop = initParent:FindFirstChild("GrjzBgInit")
+    if legacyPop then legacyPop:Destroy() end
   end)
-  local function MakeInitPopup()
+
+  local INIT_SEGMENTS = 64
+  local function SegColor(t)
+    local c1 = Color3.fromHex("#56C1FF")
+    local c2 = Color3.fromHex("#9B7BFF")
+    local c3 = Color3.fromHex("#FF7BD5")
+    if t < 0.5 then return c1:Lerp(c2, t / 0.5) end
+    return c2:Lerp(c3, (t - 0.5) / 0.5)
+  end
+  local function BuildInitSplash()
     local parent = initParent
     if not parent then return nil end
     local gui = Instance.new("ScreenGui")
-    gui.Name = "GrjzBgInit"
+    gui.Name = "GrjzInitSplash"
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
-    gui.DisplayOrder = 2000000000
-    local box = Instance.new("Frame")
-    box.AnchorPoint = Vector2.new(0.5, 0.5)
-    box.Position = UDim2.new(0.5, 0, 0.5, 0)
-    box.Size = UDim2.new(0, 250, 0, 74)
-    box.BackgroundColor3 = Color3.fromRGB(12, 26, 44)
-    box.BackgroundTransparency = 0.04
-    box.BorderSizePixel = 0
-    box.Active = true
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 16)
-    corner.Parent = box
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1
-    stroke.Color = Color3.fromRGB(90, 150, 220)
-    stroke.Transparency = 0.45
-    stroke.Parent = box
-    local title = Instance.new("TextLabel")
-    title.BackgroundTransparency = 1
-    title.Size = UDim2.new(1, 0, 0, 32)
-    title.Position = UDim2.new(0, 0, 0, 8)
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 17
-    title.TextColor3 = Color3.fromRGB(235, 245, 255)
-    title.Text = "正在初始化"
-    title.Parent = box
-    local sub = Instance.new("TextLabel")
-    sub.BackgroundTransparency = 1
-    sub.Size = UDim2.new(1, 0, 0, 22)
-    sub.Position = UDim2.new(0, 0, 0, 40)
-    sub.Font = Enum.Font.Gotham
-    sub.TextSize = 13
-    sub.TextColor3 = Color3.fromRGB(160, 190, 220)
-    sub.Text = "预计剩余约 2 秒"
-    sub.Parent = box
-    box.Parent = gui
+    gui.DisplayOrder = 2147483647
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local back = Instance.new("Frame")
+    back.Name = "Backdrop"
+    back.Size = UDim2.new(1, 0, 1, 0)
+    back.BackgroundColor3 = Color3.fromHex("#04060E")
+    back.BackgroundTransparency = 0.35
+    back.BorderSizePixel = 0
+    back.Active = true
+    back.Parent = gui
+
+    local card = Instance.new("Frame")
+    card.Name = "Card"
+    card.AnchorPoint = Vector2.new(0.5, 0.5)
+    card.Position = UDim2.new(0.5, 0, 0.5, 0)
+    card.Size = UDim2.fromOffset(284, 286)
+    card.BackgroundColor3 = Color3.fromHex("#0B1020")
+    card.BackgroundTransparency = 0.03
+    card.BorderSizePixel = 0
+    card.Active = true
+    card.Parent = back
+    local cardCorner = Instance.new("UICorner")
+    cardCorner.CornerRadius = UDim.new(0, 24)
+    cardCorner.Parent = card
+    local cardGrad = Instance.new("UIGradient")
+    cardGrad.Rotation = 135
+    cardGrad.Color = ColorSequence.new(Color3.fromHex("#0A1022"), Color3.fromHex("#1A1140"))
+    cardGrad.Parent = card
+    local cardStroke = Instance.new("UIStroke")
+    cardStroke.Thickness = 1.2
+    cardStroke.Transparency = 0.2
+    cardStroke.Parent = card
+    local strokeGrad = Instance.new("UIGradient")
+    strokeGrad.Rotation = 45
+    strokeGrad.Color = ColorSequence.new({
+      ColorSequenceKeypoint.new(0, Color3.fromHex("#56C1FF")),
+      ColorSequenceKeypoint.new(0.5, Color3.fromHex("#9B7BFF")),
+      ColorSequenceKeypoint.new(1, Color3.fromHex("#FF7BD5")),
+    })
+    strokeGrad.Parent = cardStroke
+
+    local brand = Instance.new("TextLabel")
+    brand.Name = "Brand"
+    brand.BackgroundTransparency = 1
+    brand.Size = UDim2.new(1, 0, 0, 18)
+    brand.Position = UDim2.new(0, 0, 0, 18)
+    brand.Font = Enum.Font.GothamBold
+    brand.TextSize = 13
+    brand.TextColor3 = Color3.fromHex("#9FB6DC")
+    brand.Text = "国人捐赠 HUB · v" .. SCRIPT_VERSION
+    brand.Parent = card
+
+    local ring = Instance.new("Frame")
+    ring.Name = "Ring"
+    ring.AnchorPoint = Vector2.new(0.5, 0)
+    ring.Position = UDim2.new(0.5, 0, 0, 50)
+    ring.Size = UDim2.fromOffset(156, 156)
+    ring.BackgroundTransparency = 1
+    ring.BorderSizePixel = 0
+    ring.Parent = card
+
+    local segs = {}
+    local RC = 78
+    local RR = 62
+    for i = 1, INIT_SEGMENTS do
+      local a = (i - 1) / INIT_SEGMENTS * math.pi * 2
+      local s = Instance.new("Frame")
+      s.Name = "Seg" .. i
+      s.AnchorPoint = Vector2.new(0.5, 0.5)
+      s.Size = UDim2.fromOffset(4.2, 9)
+      s.Position = UDim2.new(0, RC + RR * math.sin(a), 0, RC - RR * math.cos(a))
+      s.Rotation = math.deg(a)
+      s.BackgroundColor3 = SegColor((i - 1) / (INIT_SEGMENTS - 1))
+      s.BackgroundTransparency = 0.86
+      s.BorderSizePixel = 0
+      s.Parent = ring
+      local sc = Instance.new("UICorner")
+      sc.CornerRadius = UDim.new(1, 0)
+      sc.Parent = s
+      segs[i] = s
+    end
+
+    local dot = Instance.new("Frame")
+    dot.Name = "Dot"
+    dot.AnchorPoint = Vector2.new(0.5, 0.5)
+    dot.Size = UDim2.fromOffset(9, 9)
+    dot.BackgroundColor3 = Color3.fromHex("#FFFFFF")
+    dot.BorderSizePixel = 0
+    dot.Visible = false
+    dot.Parent = ring
+    local dotCorner = Instance.new("UICorner")
+    dotCorner.CornerRadius = UDim.new(1, 0)
+    dotCorner.Parent = dot
+
+    local pctLabel = Instance.new("TextLabel")
+    pctLabel.Name = "Percent"
+    pctLabel.BackgroundTransparency = 1
+    pctLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    pctLabel.Position = UDim2.new(0.5, 0, 0.5, -12)
+    pctLabel.Size = UDim2.fromOffset(140, 42)
+    pctLabel.Font = Enum.Font.GothamBold
+    pctLabel.TextSize = 32
+    pctLabel.TextColor3 = Color3.fromHex("#F4F8FF")
+    pctLabel.Text = "0%"
+    pctLabel.Parent = ring
+
+    local countLabel = Instance.new("TextLabel")
+    countLabel.Name = "Count"
+    countLabel.BackgroundTransparency = 1
+    countLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    countLabel.Position = UDim2.new(0.5, 0, 0.5, 18)
+    countLabel.Size = UDim2.fromOffset(140, 16)
+    countLabel.Font = Enum.Font.Gotham
+    countLabel.TextSize = 11
+    countLabel.TextColor3 = Color3.fromHex("#8DA2C7")
+    countLabel.Text = "0 / 0"
+    countLabel.Parent = ring
+
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Name = "Status"
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.AnchorPoint = Vector2.new(0.5, 0)
+    statusLabel.Position = UDim2.new(0.5, 0, 0, 218)
+    statusLabel.Size = UDim2.new(1, -28, 0, 20)
+    statusLabel.Font = Enum.Font.Gotham
+    statusLabel.TextSize = 14
+    statusLabel.TextColor3 = Color3.fromHex("#C9D8F4")
+    statusLabel.Text = "正在初始化资源"
+    statusLabel.Parent = card
+
+    local tipLabel = Instance.new("TextLabel")
+    tipLabel.Name = "Tip"
+    tipLabel.BackgroundTransparency = 1
+    tipLabel.AnchorPoint = Vector2.new(0.5, 0)
+    tipLabel.Position = UDim2.new(0.5, 0, 0, 250)
+    tipLabel.Size = UDim2.new(1, -28, 0, 16)
+    tipLabel.Font = Enum.Font.Gotham
+    tipLabel.TextSize = 11
+    tipLabel.TextColor3 = Color3.fromHex("#6C7C9E")
+    tipLabel.Text = "初始化完成后自动进入主界面"
+    tipLabel.Parent = card
+
     gui.Parent = parent
+    pcall(function() MarkUI(gui) end)
+
+    local spinConn = nil
+    pcall(function()
+      spinConn = game:GetService("RunService").RenderStepped:Connect(function(dt)
+        if not gui.Parent then
+          if spinConn then pcall(function() spinConn:Disconnect() end) spinConn = nil end
+          return
+        end
+        strokeGrad.Rotation = (strokeGrad.Rotation + dt * 28) % 360
+      end)
+      TrackConn(spinConn)
+    end)
+
+    local destroyed = false
     return {
-      set = function(text) if sub and sub.Parent then sub.Text = text end end,
-      destroy = function() pcall(function() gui:Destroy() end) end,
+      set = function(done, total, text)
+        if destroyed then return end
+        local pct = 0
+        if total and total > 0 then
+          if done >= total then pct = 100 else pct = math.floor(done / total * 100) end
+        end
+        pctLabel.Text = tostring(pct) .. "%"
+        countLabel.Text = tostring(done or 0) .. " / " .. tostring(total or 0)
+        if text then statusLabel.Text = tostring(text) end
+        local active = 0
+        if total and total > 0 then
+          active = math.floor(pct * INIT_SEGMENTS / 100 + 0.5)
+        end
+        if pct >= 100 then active = INIT_SEGMENTS end
+        for i = 1, INIT_SEGMENTS do
+          local s = segs[i]
+          if s then
+            s.BackgroundTransparency = (i <= active) and 0 or 0.86
+          end
+        end
+        if active > 0 and active < INIT_SEGMENTS then
+          local a = (active - 0.5) / INIT_SEGMENTS * math.pi * 2
+          dot.Position = UDim2.new(0, RC + RR * math.sin(a), 0, RC - RR * math.cos(a))
+          dot.Visible = true
+        else
+          dot.Visible = false
+        end
+      end,
+      fail = function(text)
+        if destroyed then return end
+        statusLabel.Text = tostring(text or "初始化失败")
+        statusLabel.TextColor3 = Color3.fromHex("#FF6B85")
+        pctLabel.TextColor3 = Color3.fromHex("#FF6B85")
+      end,
+      destroy = function()
+        if destroyed then return end
+        destroyed = true
+        if spinConn then pcall(function() spinConn:Disconnect() end) spinConn = nil end
+        pcall(function() gui:Destroy() end)
+      end,
     }
   end
+
   local function FailBackground()
     bgLoadFailed = true
     pcall(function()
@@ -1003,30 +1173,48 @@ task.spawn(function()
       end
     end)
   end
-  local totalSteps = #bgNeed + (needIcon and 1 or 0) + (needBadge and 1 or 0)
-  local initPop = nil
-  if hadInit then
-    task.wait(0.12)
-    initPop = MakeInitPopup()
-    if initPop then
-      initPop.set("预计剩余约 " .. math.max(1, math.ceil(totalSteps * 0.4)) .. " 秒")
-    end
-  end
+
+  -- 总步数 = 本次实际要做的所有初始化步骤（百分比 = 已完成步数 / 总步数）
+  local totalSteps = 0
+  if needIcon then totalSteps = totalSteps + 1 end
+  if needBadge then totalSteps = totalSteps + 1 end
+  totalSteps = totalSteps + #bgNeed
+  totalSteps = totalSteps + 1
+  totalSteps = totalSteps + 1
+  if #bgNeed > 0 then totalSteps = totalSteps + 1 end
+  totalSteps = totalSteps + 1
+
   local doneSteps = 0
-  local avgTime = nil
-  local function StepDone(t0)
-    local spent = os.clock() - t0
-    avgTime = avgTime and (avgTime * 0.55 + spent * 0.45) or spent
-    doneSteps = doneSteps + 1
-    if initPop and doneSteps < totalSteps then
-      local remain = math.max(1, math.ceil((avgTime or 0.25) * (totalSteps - doneSteps)))
-      initPop.set("预计剩余约 " .. remain .. " 秒")
-    end
-    task.wait(0.02)
+  local splash = nil
+  local function SetStatus(text)
+    if splash then splash.set(doneSteps, totalSteps, text) end
   end
+  local function StepDone(text)
+    doneSteps = doneSteps + 1
+    if doneSteps > totalSteps then doneSteps = totalSteps end
+    if splash then
+      splash.set(doneSteps, totalSteps, text or "正在初始化资源")
+      task.wait(0.02)
+    end
+  end
+
+  local function WaitUiReady()
+    local tw0 = os.clock()
+    while not uiReady and IsRunActive() and os.clock() - tw0 < 30 do task.wait(0.05) end
+    return uiReady and IsRunActive()
+  end
+
+  if hadInit then
+    splash = BuildInitSplash()
+    if splash then
+      splash.set(0, totalSteps, "正在初始化资源")
+      task.wait(0.03)
+    end
+  end
+
   if needIcon then
-    if not IsRunActive() then if initPop then initPop.destroy() end return end
-    local t0 = os.clock()
+    if not IsRunActive() then if splash then splash.destroy() end return end
+    SetStatus("正在下载悬浮球图标")
     local data = AssetInit.DownloadRaw(AssetInit.ICON_URL)
     if data and AssetInit.IsJpeg(data) and typeof(writefile) == "function" then
       local okW = pcall(writefile, AssetInit.ICON_PATH, data)
@@ -1038,11 +1226,11 @@ task.spawn(function()
       end
       if okW then iconOk = true iconData = data end
     end
-    StepDone(t0)
+    StepDone("正在下载悬浮球图标")
   end
   if needBadge then
-    if not IsRunActive() then if initPop then initPop.destroy() end return end
-    local t0 = os.clock()
+    if not IsRunActive() then if splash then splash.destroy() end return end
+    SetStatus("正在下载认证徽章")
     local data = AssetInit.DownloadRaw(AssetInit.BADGE_URL)
     if data and AssetInit.IsPngData(data) and typeof(writefile) == "function" then
       local okW = pcall(writefile, AssetInit.BADGE_PATH, data)
@@ -1054,19 +1242,12 @@ task.spawn(function()
       end
       if okW then badgeOk = true end
     end
-    StepDone(t0)
-  end
-  if iconOk then
-    local id = AssetInit.LoadBallIconAsset()
-    if id then
-      AssetInit.iconAsset = id
-      if AssetInit.ballRef then AssetInit.ApplyBallImage(AssetInit.ballRef, AssetInit.iconAsset) end
-    end
+    StepDone("正在下载认证徽章")
   end
   local failed = false
   for k, idx in ipairs(bgNeed) do
-    if not IsRunActive() then if initPop then initPop.destroy() end return end
-    local t0 = os.clock()
+    if not IsRunActive() then if splash then splash.destroy() end return end
+    SetStatus("正在写入背景 " .. k .. " / " .. #bgNeed)
     local okDec, body = pcall(DecodeBase64, HD_B64[idx])
     local okW = false
     if okDec and IsBgJpeg(body) and typeof(writefile) == "function" then
@@ -1079,19 +1260,43 @@ task.spawn(function()
       end
     end
     if not okW then failed = true break end
-    StepDone(t0)
+    StepDone("正在写入背景 " .. k .. " / " .. #bgNeed)
   end
   local bgPrepared = #bgNeed > 0 and not failed
   if failed then
-    if initPop then
-      initPop.set("背景初始化失败")
-      task.wait(1.5)
-      initPop.destroy()
+    if splash then
+      splash.fail("背景初始化失败")
+      task.wait(1.4)
+      splash.destroy()
+      splash = nil
     end
+    WaitUiReady()
     FailBackground()
     ShowMainWindow()
     return
   end
+
+  -- 资源处理完毕，等主脚本把界面全部构建完成后再继续（所有内容加载完才显示主界面）
+  SetStatus("正在构建界面")
+  if not WaitUiReady() then
+    if splash then
+      splash.fail("初始化失败")
+      task.wait(1.2)
+      splash.destroy()
+      splash = nil
+    end
+    return
+  end
+
+  if iconOk then
+    local id = AssetInit.LoadBallIconAsset()
+    if id then
+      AssetInit.iconAsset = id
+      if AssetInit.ballRef then AssetInit.ApplyBallImage(AssetInit.ballRef, AssetInit.iconAsset) end
+    end
+  end
+  StepDone("正在加载图标资源")
+
   local ids = {}
   local okAll = true
   for i = 1, #HD_PATHS do
@@ -1108,11 +1313,12 @@ task.spawn(function()
     end
   end
   if not okAll then
-    if initPop then initPop.destroy() end
+    if splash then splash.destroy() splash = nil end
     FailBackground()
     ShowMainWindow()
     return
-  end  local root = Window.UIElements.Main
+  end
+  local root = Window.UIElements.Main
   local bg = root:FindFirstChild("Background") or root
   for i = 1, 4 do
     local oldLow = bg:FindFirstChild("LiveSpriteBg" .. i)
@@ -1120,6 +1326,7 @@ task.spawn(function()
   end
   local oldMini = bg:FindFirstChild("LiveSpriteBg")
   if oldMini then pcall(function() oldMini:Destroy() end) end
+  SetStatus("正在组装背景")
   local hdLabels = {}
   for i = 1, #ids do
     local label = bg:FindFirstChild("LiveHdBg" .. i)
@@ -1171,7 +1378,10 @@ task.spawn(function()
       end
     end
   end
+  StepDone("正在组装背景")
+
   if bgPrepared then
+    SetStatus("正在预加载背景")
     local preloaded = false
     task.spawn(function()
       pcall(function() game:GetService("ContentProvider"):PreloadAsync(hdLabels) end)
@@ -1181,14 +1391,16 @@ task.spawn(function()
     while not preloaded and os.clock() - tWarm < 12 do task.wait(0.1) end
     task.wait(0.18)
     ShowAround(1)
+    StepDone("正在预加载背景")
   else
     ShowAround(1)
   end
-  if initPop then
-    initPop.set("预计剩余约 1 秒")
-    task.wait(0.05)
-    initPop.destroy()
-    initPop = nil
+
+  StepDone("初始化完成")
+  if splash then
+    task.wait(0.12)
+    splash.destroy()
+    splash = nil
   end
   ShowMainWindow()
   local frameIndex = 0
