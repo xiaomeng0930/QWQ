@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.0"
+local SCRIPT_VERSION = "4.9.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9617,6 +9617,7 @@ if getgenv then
     originalGlassProps = {}
   end)
 end
+MinigameTab:Section({ Title = "大厅小游戏" })
 do
 local armWrestlingEnabled = false
 local armWrestlingConns = {}
@@ -9889,39 +9890,6 @@ MinigameTab:Toggle({
   end
 })
 end
-MinigameTab:Toggle({
-  Title = "管理员桥上色",
-  Default = false,
-  Callback = function(state)
-    adminBridgeESP = state
-    if state then
-      if adminBridgeConn then adminBridgeConn:Disconnect() end
-      adminBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
-        if not adminBridgeESP then return end
-        pcall(function()
-          local bridge = Workspace:FindFirstChild("GlassBridge")
-          if not bridge then return end
-          for _, v in ipairs(bridge:GetDescendants()) do
-            if v:IsA("BasePart") and v.Name == "Part" then
-              colorAdminGlass(v)
-            end
-          end
-        end)
-      end))
-      WindUI:Notify({ Title = "管理员桥", Content = "已开启", Duration = 3 })
-    else
-      if adminBridgeConn then
-        adminBridgeConn:Disconnect()
-        adminBridgeConn = nil
-      end
-      for part, _ in pairs(originalGlassProps) do
-        restoreGlassProps(part)
-      end
-      originalGlassProps = {}
-      WindUI:Notify({ Title = "管理员桥", Content = "已关闭", Duration = 2 })
-    end
-  end
-});
 (function()
   local gomokuEnabled = false
   local gomokuConns = {}
@@ -11479,7 +11447,7 @@ function AI.choose(b, side, timeLimit)
       local cap = remain - 2.2
       if cap < 0.15 then cap = 0.15 end
       if budget > cap then budget = cap end
-      local from, to, reason = XiangqiAI.choose(board, side, budget)
+      local from, to, reason, bestScore, depth = XiangqiAI.choose(board, side, budget)
       if not xqEnabled or token ~= xqToken or not IsRunActive() then
         if xqPlanKey == key then xqPlanKey = nil end
         return
@@ -11505,31 +11473,28 @@ function AI.choose(b, side, timeLimit)
       if practice then
         target = 0.06 + math.random() * 0.12
       else
-        local pieceCount = 0
-        for i = 1, 90 do
-          if (tonumber(cur.Board[i]) or 0) ~= 0 then pieceCount = pieceCount + 1 end
-        end
+        local r = math.random()
         if reason == "mate" then
-          target = 1.0 + math.random() * 0.6
+          target = 2.0 + r * 2.4
         elseif reason == "check" then
-          target = 1.5 + math.random() * 0.9
+          target = 2.6 + r * 3.0
         elseif reason == "capture" then
-          target = 1.7 + math.random() * 0.9
+          target = 2.8 + r * 3.2
         else
-          local pace = math.random()
-          if pace < 0.3 then
-            target = 1.5 + math.random() * 0.8
-          elseif pace < 0.85 then
-            target = 2.3 + math.random() * 1.3
+          if r < 0.2 then
+            target = 2.4 + math.random() * 1.2
+          elseif r < 0.8 then
+            target = 3.2 + math.random() * 2.4
           else
-            target = 3.6 + math.random() * 1.5
-          end
-          if pieceCount >= 28 then
-            target = target * 0.85
+            target = 5.4 + math.random() * 2.4
           end
         end
+        if depth and depth <= 3 then
+          target = target + 0.6 + math.random() * 1.0
+        end
+        target = target + (math.random() - 0.5) * 0.6
         local maxTarget = remain - 2.5
-        if maxTarget < 0.4 then maxTarget = 0.4 end
+        if maxTarget < 0.5 then maxTarget = 0.5 end
         if target > maxTarget then target = maxTarget end
       end
       local waitTime = target - (os.clock() - startClock)
@@ -11647,6 +11612,41 @@ function AI.choose(b, side, timeLimit)
     end
   })
 end)()
+
+MinigameTab:Section({ Title = "管理员小游戏" })
+MinigameTab:Toggle({
+  Title = "管理员桥上色",
+  Default = false,
+  Callback = function(state)
+    adminBridgeESP = state
+    if state then
+      if adminBridgeConn then adminBridgeConn:Disconnect() end
+      adminBridgeConn = TrackConn(RunService.Heartbeat:Connect(function()
+        if not adminBridgeESP then return end
+        pcall(function()
+          local bridge = Workspace:FindFirstChild("GlassBridge")
+          if not bridge then return end
+          for _, v in ipairs(bridge:GetDescendants()) do
+            if v:IsA("BasePart") and v.Name == "Part" then
+              colorAdminGlass(v)
+            end
+          end
+        end)
+      end))
+      WindUI:Notify({ Title = "管理员桥", Content = "已开启", Duration = 3 })
+    else
+      if adminBridgeConn then
+        adminBridgeConn:Disconnect()
+        adminBridgeConn = nil
+      end
+      for part, _ in pairs(originalGlassProps) do
+        restoreGlassProps(part)
+      end
+      originalGlassProps = {}
+      WindUI:Notify({ Title = "管理员桥", Content = "已关闭", Duration = 2 })
+    end
+  end
+});
 
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
