@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.7"
+local SCRIPT_VERSION = "4.8.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -3920,6 +3920,52 @@ end
 table.sort(out, function(a, b) return (a.ord or 0) < (b.ord or 0) end)
 return out, nil, rawCount
 end
+local function FetchSearchSuggestions(q, limit)
+limit = math.max(1, math.min(tonumber(limit) or 6, 10))
+local out, seen = {}, {}
+local function add(title)
+title = tostring(title or ""):gsub("[\r\n]+", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+if title == "" or #title > 60 then return end
+if not IsRelevant(q, title) then return end
+local key = Lower(title)
+if seen[key] then return end
+seen[key] = true
+out[#out + 1] = title
+end
+local okCC, ccBody = pcall(Fetch, "https://www.gangqinpu.com/search/0_" .. UrlEncode(q) .. "_1.htm")
+if okCC and type(ccBody) == "string" and #ccBody > 0 then
+for block in ccBody:gmatch('<li[^>]*>(.-)</li>') do
+local id, ttl = block:match('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"')
+if id and ttl then add(HtmlDecode(ttl):gsub("%s*钢琴谱$", "")) end
+end
+if #out == 0 then
+for id, ttl in ccBody:gmatch('cchtml/(%d+)%.htm"[^>]-title="([^"]+)"') do
+add(HtmlDecode(ttl):gsub("%s*钢琴谱$", ""))
+end
+end
+end
+if #out < limit then
+local okBM, bmBody = pcall(Fetch, "https://bitmidi.com/api/midi/search?q=" .. UrlEncode(q) .. "&page=0")
+if okBM and type(bmBody) == "string" and #bmBody > 0 then
+local okJ, data = pcall(function() return HttpService:JSONDecode(bmBody) end)
+if okJ and type(data) == "table" then
+local result = data.result
+local list = result and result.results
+if type(list) == "table" then
+for i = 1, #list do
+local x = list[i]
+if type(x) == "table" and x.name then
+add(tostring(x.name):gsub("%.mid$", ""):gsub("%-+", " "))
+end
+end
+end
+end
+end
+end
+local trimmed = {}
+for i = 1, math.min(#out, limit) do trimmed[i] = out[i] end
+return trimmed
+end
 local function SearchMW(q)
 local out, rawCount, seen = {}, 0, {}
 local page = 1
@@ -4839,6 +4885,10 @@ end
   local searchCache = {}
   local lastResultsRender = 0
   local searchPhTitle, searchPhSub = nil, nil
+  local searchSugSeq = 0
+  local searchSugSuppress = false
+  local HideSearchSug = nil
+  local searchSugCache = {}
   local metaQueue, metaQueued, metaWorking = {}, {}, false
   local working = false
   local cancelLoad = false
@@ -5438,6 +5488,8 @@ end
     end
   end
   local function SetTab(key)
+    searchSugSeq = searchSugSeq + 1
+    if HideSearchSug then HideSearchSug() end
     local cat = PIANO_CATS[key]
     if cat then ShuffleCategory(key) end
     activeTab = key
@@ -5461,6 +5513,41 @@ end
       setStatus("选择一首音乐后点「开始弹奏」")
     end
   end
+  local function ResultRankKey(r)
+    local f = r and r.flags
+    local flagged = 0
+    if f and (f.ckey or f.easy or f.transpose or f.adapt or f.other) then flagged = 1 end
+    local t = tostring(r and r.title or "")
+    local tl = Lower(t)
+    local bonus = 0
+    if t:find("完整", 1, true) or tl:find("complete", 1, true) or tl:find("full", 1, true) then bonus = bonus + 100 end
+    if t:find("原版", 1, true) or t:find("原曲", 1, true) or tl:find("original", 1, true) then bonus = bonus + 60 end
+    if t:find("高度还原", 1, true) or t:find("还原", 1, true) then bonus = bonus + 40 end
+    if t:find("独奏", 1, true) or tl:find("solo", 1, true) or tl:find("piano", 1, true) then bonus = bonus + 30 end
+    local code = r and r.code
+    local e = code and searchCache[code] or nil
+    local dur = tonumber(r and r.duration) or (e and tonumber(e.duration)) or tonumber((metaCache[code] or {}).duration) or 0
+    local notes = e and tonumber(e.notes) or 0
+    local full = 0
+    if dur >= 90 then full = 3 elseif dur >= 45 then full = 2 elseif dur > 0 then full = 1 end
+    local rich = 0
+    if notes >= 400 then rich = 3 elseif notes >= 150 then rich = 2 elseif notes > 0 then rich = 1 end
+    return flagged, full, rich, bonus, dur, notes
+  end
+  local function SortResults()
+    if #results < 2 then return end
+    table.sort(results, function(a, b)
+      local fa, fla, ra, ba, da, na = ResultRankKey(a)
+      local fb, flb, rb, bb, db, nb = ResultRankKey(b)
+      if fa ~= fb then return fa < fb end
+      if fla ~= flb then return fla > flb end
+      if ra ~= rb then return ra > rb end
+      if da ~= db then return da > db end
+      if na ~= nb then return na > nb end
+      if ba ~= bb then return ba > bb end
+      return tostring(a and a.code) < tostring(b and b.code)
+    end)
+  end
   local function AddResults(items)
     local addedAny = false
     for _, r in ipairs(items) do
@@ -5470,6 +5557,7 @@ end
         addedAny = true
       end
     end
+    if addedAny then SortResults() end
     if addedAny and activeTab == "result" then
       local now = os.clock()
       if #results <= 1 or now - lastResultsRender >= 1.5 then
@@ -5564,6 +5652,8 @@ end
     return false, reasonText, code
   end
   local function DoSearch()
+    searchSugSeq = searchSugSeq + 1
+    if HideSearchSug then HideSearchSug() end
     local q = box.Text:gsub("^%s+", ""):gsub("%s+$", "")
     if q == "" then setStatus("先输入歌名、拼音或首字母"); return end
     preciseQuery = q
@@ -5710,6 +5800,7 @@ end
         pending[#pending + 1] = r
       end
     end
+    SortResults()
     local needWork = #pending > 0
     if not needWork then
       refiltering = false
@@ -6324,6 +6415,142 @@ end
     searchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     searchBtn.Parent = searchRow
     Corner(searchBtn, 10)
+    local sugPanel = Instance.new("Frame")
+    sugPanel.Name = "SearchSuggest"
+    sugPanel.Position = UDim2.new(0, 14, 0, 42)
+    sugPanel.Size = UDim2.new(1, -116, 0, 0)
+    sugPanel.BackgroundColor3 = Color3.fromRGB(20, 27, 42)
+    sugPanel.BorderSizePixel = 0
+    sugPanel.Visible = false
+    sugPanel.ZIndex = 30
+    sugPanel.Parent = bodyFrame
+    Corner(sugPanel, 10)
+    local sugStroke = Instance.new("UIStroke")
+    sugStroke.Color = Color3.fromRGB(58, 76, 112)
+    sugStroke.Thickness = 1
+    sugStroke.Transparency = 0.2
+    sugStroke.Parent = sugPanel
+    local function HideSuggestList()
+      if sugPanel then sugPanel.Visible = false end
+    end
+    HideSearchSug = HideSuggestList
+    local function ShowSuggestList(items)
+      if not sugPanel or not sugPanel.Parent then return end
+      for _, ch in ipairs(sugPanel:GetChildren()) do
+        if ch:IsA("TextButton") then ch:Destroy() end
+      end
+      local n = math.min(#items, 6)
+      if n <= 0 then sugPanel.Visible = false return end
+      for i = 1, n do
+        local name = tostring(items[i])
+        local rowBtn = Instance.new("TextButton")
+        rowBtn.Name = "Sug" .. tostring(i)
+        rowBtn.Position = UDim2.new(0, 4, 0, 4 + (i - 1) * 26)
+        rowBtn.Size = UDim2.new(1, -8, 0, 24)
+        rowBtn.BackgroundColor3 = Color3.fromRGB(27, 37, 58)
+        rowBtn.BackgroundTransparency = 1
+        rowBtn.BorderSizePixel = 0
+        rowBtn.Text = ""
+        rowBtn.AutoButtonColor = true
+        rowBtn.ZIndex = 31
+        rowBtn.Parent = sugPanel
+        local rowText = Instance.new("TextLabel")
+        rowText.Size = UDim2.new(1, -16, 1, 0)
+        rowText.Position = UDim2.new(0, 8, 0, 0)
+        rowText.BackgroundTransparency = 1
+        rowText.Text = name
+        rowText.Font = Enum.Font.Gotham
+        rowText.TextSize = 11
+        rowText.TextColor3 = Color3.fromRGB(214, 226, 250)
+        rowText.TextXAlignment = Enum.TextXAlignment.Left
+        rowText.TextTruncate = Enum.TextTruncate.AtEnd
+        rowText.ZIndex = 32
+        rowText.Parent = rowBtn
+        rowBtn.MouseButton1Click:Connect(function()
+          searchSugSuppress = true
+          box.Text = name
+          searchSugSuppress = false
+          searchSugSeq = searchSugSeq + 1
+          HideSuggestList()
+          DoSearch()
+        end)
+      end
+      sugPanel.Size = UDim2.new(1, -116, 0, 8 + n * 26)
+      sugPanel.Visible = true
+    end
+    local function LocalSuggestions(q)
+      local out, seen = {}, {}
+      local pools = { BUILTINS, favorites, recent, results }
+      for pi = 1, #pools do
+        local pool = pools[pi]
+        if type(pool) == "table" then
+          for i = 1, #pool do
+            local rec = pool[i]
+            local title = type(rec) == "table" and rec.title or nil
+            if type(title) == "string" and title ~= "" then
+              local key = Lower(title)
+              if not seen[key] and IsRelevant(q, title) then
+                seen[key] = true
+                out[#out + 1] = title
+                if #out >= 6 then return out end
+              end
+            end
+          end
+        end
+      end
+      return out
+    end
+    local function OnBoxTextChanged()
+      if searchSugSuppress then return end
+      local q = tostring(box.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+      searchSugSeq = searchSugSeq + 1
+      local seq = searchSugSeq
+      if q == "" then HideSuggestList() return end
+      local localList = LocalSuggestions(q)
+      if #localList > 0 then ShowSuggestList(localList) end
+      local qkey = Lower(q)
+      local cachedList = searchSugCache[qkey]
+      if cachedList then
+        local merged, seen = {}, {}
+        local function push(title)
+          if type(title) ~= "string" or title == "" then return end
+          local key = Lower(title)
+          if seen[key] then return end
+          seen[key] = true
+          merged[#merged + 1] = title
+        end
+        for i = 1, #localList do push(localList[i]) end
+        for i = 1, #cachedList do push(cachedList[i]) end
+        if #merged > 0 then ShowSuggestList(merged) else HideSuggestList() end
+        return
+      end
+      task.delay(0.35, function()
+        if seq ~= searchSugSeq or closedUI then return end
+        task.spawn(Guard("SearchSuggest", function()
+          local remoteList = {}
+          local ok, res = pcall(FetchSearchSuggestions, q, 6)
+          if ok and type(res) == "table" then remoteList = res end
+          if seq ~= searchSugSeq or closedUI then return end
+          if #remoteList > 0 then
+            local cnt = 0
+            for _ in pairs(searchSugCache) do cnt = cnt + 1 end
+            if cnt >= 80 then searchSugCache = {} end
+            searchSugCache[qkey] = remoteList
+          end
+          local merged, seen = {}, {}
+          local function push(title)
+            if type(title) ~= "string" or title == "" then return end
+            local key = Lower(title)
+            if seen[key] then return end
+            seen[key] = true
+            merged[#merged + 1] = title
+          end
+          for i = 1, #localList do push(localList[i]) end
+          for i = 1, #remoteList do push(remoteList[i]) end
+          if #merged > 0 then ShowSuggestList(merged) else HideSuggestList() end
+        end))
+      end)
+    end
     local filterRow = Instance.new("Frame")
     filterRow.Name = "ExcludeFilters"
     filterRow.Position = UDim2.new(0, 14, 0, 42)
@@ -6672,6 +6899,7 @@ end
       conns[#conns + 1] = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function() FitToScreen() end)
     end
     conns[#conns + 1] = searchBtn.MouseButton1Click:Connect(Guard("Search", DoSearch))
+    conns[#conns + 1] = box:GetPropertyChangedSignal("Text"):Connect(Guard("SearchSuggestInput", OnBoxTextChanged))
     conns[#conns + 1] = box.FocusLost:Connect(Guard("SearchEnter", function(enterPressed)
       if enterPressed then DoSearch() end
     end))
@@ -10351,13 +10579,13 @@ MinigameTab:Toggle({
   end
 
   MinigameTab:Toggle({
-    Title = "自动五子棋",
+    Title = "自动下五子棋(褚嬴附体)",
     Desc = "内置算法 双威胁 回防 多步搜索 冲四",
     Default = false,
     Callback = function(enabled)
       StopGomoku()
       if not enabled then
-        WindUI:Notify({ Title = "自动五子棋", Content = "已关闭", Duration = 2 })
+        WindUI:Notify({ Title = "自动下五子棋(褚嬴附体)", Content = "已关闭", Duration = 2 })
         return
       end
       if not IsRunActive() then return end
@@ -10410,14 +10638,14 @@ MinigameTab:Toggle({
               end
             end
           end))
-          WindUI:Notify({ Title = "自动五子棋", Content = "已开启", Duration = 2 })
+          WindUI:Notify({ Title = "自动下五子棋(褚嬴附体)", Content = "已开启", Duration = 2 })
           pcall(function()
             actionRemote:FireServer("Discover")
           end)
         end)
         if not setupOk and gomokuGeneration == sessionGeneration then
           StopGomoku()
-          WindUI:Notify({ Title = "自动五子棋", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
+          WindUI:Notify({ Title = "自动下五子棋(褚嬴附体)", Content = "启动失败: " .. tostring(setupErr), Duration = 4 })
         end
       end)
     end
