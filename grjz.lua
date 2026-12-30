@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.8.9"
+local SCRIPT_VERSION = "4.9.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -11475,7 +11475,7 @@ function AI.choose(b, side, timeLimit)
       if type(cur.TurnEndsAt) == "number" then
         remain = cur.TurnEndsAt - Workspace:GetServerTimeNow()
       end
-      local budget = practice and 0.3 or 1.15
+      local budget = practice and 0.3 or 1.7
       local cap = remain - 2.2
       if cap < 0.15 then cap = 0.15 end
       if budget > cap then budget = cap end
