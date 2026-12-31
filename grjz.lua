@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.1"
+local SCRIPT_VERSION = "4.10.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9671,7 +9671,7 @@ TeleportTab:Button({
 })
 local teleportFallback = {
   {Name = "展示区", Places = {
-    {Name = "福利🤑", Pos = Vector3.new(-263, 485, -502)},
+    {Name = "核弹基地", Pos = Vector3.new(-244, 484, -491)},
     {Name = "服务器动态", Pos = Vector3.new(-201, 481, -591)},
     {Name = "个人取出记录", Pos = Vector3.new(-188, 482, -605)},
     {Name = "待审批清单", Pos = Vector3.new(-171, 484, -588)},
@@ -9680,14 +9680,14 @@ local teleportFallback = {
     {Name = "游玩时长榜单", Pos = Vector3.new(-173, 481, -525)},
     {Name = "总理诸务", Pos = Vector3.new(-78, 488, -646)},
     {Name = "德业芳流", Pos = Vector3.new(-106, 489.5, -647.5)},
-    {Name = "核弹基地", Pos = Vector3.new(-244, 484, -491)},
   }},
   {Name = "娱乐区", Places = {
     {Name = "宠物商店", Pos = Vector3.new(-392, 483, -809)},
-    {Name = "每日积分", Pos = Vector3.new(-417, 483, -835)},
+    {Name = "每日转盘", Pos = Vector3.new(-417, 483, -835)},
     {Name = "咖啡店", Pos = Vector3.new(-421, 484, -810)},
     {Name = "滑滑梯", Pos = Vector3.new(-514, 631, -771)},
-    {Name = "积分抽奖", Pos = Vector3.new(-423.8, 483.2, -841.2)},
+    {Name = "积分夺宝", Pos = Vector3.new(-453.4630126953125, 482.70001220703125, -860.9099731445312)},
+    {Name = "心理咨询室", Pos = Vector3.new(-513, 484, -771)},
   }},
   {Name = "跑酷区", Places = {
     {Name = "长途跋涉", Pos = Vector3.new(-448, 481, -666)},
@@ -9704,9 +9704,10 @@ local teleportFallback = {
     {Name = "薯片炸弹", Pos = Vector3.new(-162, 488, -766)},
     {Name = "猜猜谁扇的", Pos = Vector3.new(-112, 486, -774)},
     {Name = "巴掌读心", Pos = Vector3.new(-203, 486, -841)},
+    {Name = "五子棋", Pos = Vector3.new(-74.32215881347656, 485.6809997558594, -730.5421142578125)},
     {Name = "剑斗竞技场(混斗)", Pos = Vector3.new(-241, 484, -847)},
     {Name = "剑斗竞技场(独斗)", Pos = Vector3.new(-145, 483, -734)},
-    {Name = "管理员小游戏", Pos = Vector3.new(-179, 487, -817)},
+    {Name = "管理员小游戏", Pos = Vector3.new(-188.1918487548828, 486.4853210449219, -809.0693359375)},
   }}
 }
 local teleportGroupDefs = {
@@ -9751,10 +9752,25 @@ local function BuildTeleportGroups(cfg)
   end
   return groups
 end
+local function FindTeleportConfig()
+  local rs = game:GetService("ReplicatedStorage")
+  local mod = rs:FindFirstChild("TeleportConfig", true)
+  if mod then return mod end
+  local cats = rs:FindFirstChild("Catalogs")
+  if cats then
+    mod = cats:FindFirstChild("TeleportConfig", true)
+    if mod then return mod end
+  end
+  return nil
+end
 local teleportData = nil
 pcall(function()
-  local rs = game:GetService("ReplicatedStorage")
-  local mod = rs:FindFirstChild("TeleportConfig") or rs:WaitForChild("TeleportConfig", 5)
+  local mod = FindTeleportConfig()
+  local t0 = os.clock()
+  while not mod and os.clock() - t0 < 8 do
+    task.wait(0.25)
+    mod = FindTeleportConfig()
+  end
   if mod and mod:IsA("ModuleScript") then
     local ok, cfg = pcall(function() return require(mod) end)
     if ok and type(cfg) == "table" then
