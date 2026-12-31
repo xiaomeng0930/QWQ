@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.3"
+local SCRIPT_VERSION = "4.10.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -7328,29 +7328,11 @@ end
             KillPianoVoice(snd, true)
           end)
         end
-        task.spawn(Guard("SoftStop", function()
-          local env2 = FindPianoEnv()
-          local play2 = env2 and MakeMclPlayer(env2) or nil
-          if play2 then
-            local plan = PianoFlourishKit.Make(pianoLastKey, true)
-            local st = os.clock()
-            for j = 1, #plan do
-              local wd = (st + plan[j].at) - os.clock()
-              if wd > 0 then task.wait(wd) end
-              if pianoToken ~= myToken then return end
-              pcall(play2, plan[j].key, plan[j].vel, plan[j].hold)
-              local b = 1 + math.floor(((plan[j].key - 1) * 4) / 61)
-              local lvl = 0.20 + plan[j].vel * 0.35
-              if eqPulse[b] < lvl then eqPulse[b] = lvl end
-            end
-            local endAt = st + plan[#plan].at + plan[#plan].hold
-            local left = endAt - os.clock()
-            if left > 0 then task.wait(math.min(left, 2.2)) end
-          end
+        task.delay(0.55, function()
           if pianoToken == myToken then
             setStatus("已停止")
           end
-        end))
+        end)
       else
         StopPiano()
         ClearPlaying()
