@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.2"
+local SCRIPT_VERSION = "4.10.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2556,6 +2556,7 @@ PlayerTab:Button({
 })
 local pianoPlaying = false
 local pianoToken = 0
+local pianoLastKey = nil
 local pianoVoices = {}
 local pianoVoiceInfo = {}
 local function KillPianoVoice(s, sendRelease)
@@ -3303,6 +3304,206 @@ local function MakeMclPlayer(env)
     if env.HighlightPianoKey then pcall(env.HighlightPianoKey, n, false) end
     if env.Connector then pcall(function() env.Connector:FireServer("play", n, false) end) end
   end
+end
+local PianoFlourishKit = nil
+do
+  local KS_MAJ = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }
+  local KS_MIN = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 }
+  local function KeyCorr(hist, prof, shift)
+    local n = 12
+    local sx, sy, sxx, syy, sxy = 0, 0, 0, 0, 0
+    for i = 1, 12 do
+      local x = hist[i]
+      local y = prof[((i - 1 - shift) % 12) + 1]
+      sx = sx + x
+      sy = sy + y
+      sxx = sxx + x * x
+      syy = syy + y * y
+      sxy = sxy + x * y
+    end
+    local den = math.sqrt(math.max(0, n * sxx - sx * sx) * math.max(0, n * syy - sy * sy))
+    if den <= 0 then return -1 end
+    return (n * sxy - sx * sy) / den
+  end
+  local function DetectKey(events)
+    local hist = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    for i = 1, #events do
+      local n = tonumber(events[i][3]) or 1
+      local hold = tonumber(events[i][2]) or 0.5
+      local pc = (math.floor(n + 0.5) - 1) % 12 + 1
+      hist[pc] = hist[pc] + math.max(0.2, math.min(hold, 1.5))
+    end
+    local bestRoot, bestMinor, bestScore = 0, false, -2
+    for shift = 0, 11 do
+      local sm = KeyCorr(hist, KS_MAJ, shift)
+      if sm > bestScore then bestScore = sm; bestRoot = shift; bestMinor = false end
+      local sn = KeyCorr(hist, KS_MIN, shift)
+      if sn > bestScore then bestScore = sn; bestRoot = shift; bestMinor = true end
+    end
+    return { root = bestRoot, minor = bestMinor }
+  end
+  local function Make(key, isOutro)
+    local root = (key and tonumber(key.root)) or 0
+    local minor = (key and key.minor) and true or false
+    local scale = minor and { 0, 2, 3, 5, 7, 8, 10 } or { 0, 2, 4, 5, 7, 9, 11 }
+    local base = 24
+    local plan, t = {}, 0
+    local function ToKey(deg)
+      local d = deg - 1
+      if d < 0 then return nil end
+      local oct = math.floor(d / 7)
+      local semi = root + scale[(d % 7) + 1]
+      local n = base + oct * 12 + semi + 1
+      if n < 1 or n > 61 then return nil end
+      return n
+    end
+    local function add(deg, gap, vel, hold)
+      local k = ToKey(deg)
+      if not k then return false end
+      t = t + gap
+      plan[#plan + 1] = { at = t, key = k, vel = math.max(0.08, math.min(0.5, vel)), hold = math.max(0.12, hold) }
+      return true
+    end
+    local CH = { { 1, 3, 5 }, { 5, 7, 9 }, { 4, 6, 8 }, { 6, 8, 10 }, { 2, 4, 6 } }
+    local CW = isOutro and { 62, 12, 10, 10, 6 } or { 40, 22, 14, 12, 12 }
+    local function pickChord()
+      local total = 0
+      for i = 1, #CW do total = total + CW[i] end
+      local r = math.random() * total
+      local acc = 0
+      for i = 1, #CW do
+        acc = acc + CW[i]
+        if r <= acc then return CH[i] end
+      end
+      return CH[1]
+    end
+    if not isOutro then
+      local chord = pickChord()
+      local c1, c2, c3 = chord[1], chord[2], chord[3]
+      local kind = math.random(1, 5)
+      if kind == 1 then
+        local seq = {}
+        for i = 1, 7 do
+          local oct = math.floor((i - 1) / 3)
+          local d = chord[((i - 1) % 3) + 1] + oct * 7
+          if not ToKey(d) then break end
+          seq[#seq + 1] = d
+        end
+        local len = math.min(#seq, math.random(5, 7))
+        local v0 = 0.15 + math.random() * 0.05
+        for i = 1, len do
+          local gap
+          if i == 1 then gap = 0.10 + math.random() * 0.10
+          elseif i == len then gap = 0.10 + math.random() * 0.12
+          else gap = 0.055 + math.random() * 0.075 end
+          local hold = (i == len) and (0.75 + math.random() * 0.55) or (0.22 + math.random() * 0.30)
+          add(seq[i], gap, v0 + (i / len) * 0.16 + math.random() * 0.04, hold)
+        end
+      elseif kind == 2 then
+        local seq = {}
+        for i = 1, 7 do
+          local oct = math.floor((i - 1) / 3)
+          local d = chord[((i - 1) % 3) + 1] + oct * 7
+          if not ToKey(d) then break end
+          seq[#seq + 1] = d
+        end
+        local len = math.min(#seq, math.random(5, 7))
+        for i = 1, len do
+          local d = seq[len - i + 1]
+          local gap = (i == 1) and (0.10 + math.random() * 0.10) or (0.06 + math.random() * 0.08)
+          local hold = (i == len) and (0.70 + math.random() * 0.50) or (0.22 + math.random() * 0.35)
+          add(d, gap, 0.30 - (i / len) * 0.10 + math.random() * 0.04, hold)
+        end
+      elseif kind == 3 then
+        local g = 0.035 + math.random() * 0.03
+        local v0 = 0.16 + math.random() * 0.05
+        add(c1, 0.08 + math.random() * 0.10, v0, 0.50 + math.random() * 0.30)
+        add(c2, g, v0 + 0.04, 0.40 + math.random() * 0.25)
+        add(c3, g, v0 + 0.08, 0.40 + math.random() * 0.25)
+        local topA, topB = c1 + 7, c3 + 7
+        local top = (math.random() < 0.5) and topA or topB
+        if not ToKey(top) then top = (top == topA) and topB or topA end
+        if not ToKey(top) then top = c3 end
+        add(top, 0.05 + math.random() * 0.04, v0 + 0.14, 0.80 + math.random() * 0.50)
+      elseif kind == 4 then
+        local startDeg = (math.random() < 0.5) and 1 or 5
+        local steps = math.random(5, 8)
+        local seq = {}
+        for i = 0, steps - 1 do
+          local d = startDeg + i
+          if not ToKey(d) then break end
+          seq[#seq + 1] = d
+        end
+        for i = 1, #seq do
+          local gap = (i == 1) and (0.09 + math.random() * 0.08) or (0.05 + math.random() * 0.06)
+          local hold = (i == #seq) and (0.75 + math.random() * 0.50) or (0.20 + math.random() * 0.22)
+          add(seq[i], gap, 0.15 + (i / #seq) * 0.18 + math.random() * 0.04, hold)
+        end
+      else
+        local s = (math.random() < 0.6) and 1 or 5
+        add(s, 0.09 + math.random() * 0.08, 0.17 + math.random() * 0.04, 0.34)
+        add(s + 1, 0.05 + math.random() * 0.035, 0.21, 0.26)
+        add(s, 0.05 + math.random() * 0.035, 0.19, 0.30)
+        add(s + 2, 0.06 + math.random() * 0.04, 0.23, 0.32)
+        add(s + 4, 0.06 + math.random() * 0.04, 0.26, 0.36)
+        add(s + 7, 0.08 + math.random() * 0.05, 0.32, 0.80 + math.random() * 0.45)
+      end
+    else
+      local chord = pickChord()
+      local c1, c2, c3 = chord[1], chord[2], chord[3]
+      local kind = math.random(1, 5)
+      if kind == 1 then
+        local seq = {}
+        for i = 1, 7 do
+          local oct = math.floor((i - 1) / 3)
+          local d = chord[((i - 1) % 3) + 1] + oct * 7
+          if not ToKey(d) then break end
+          seq[#seq + 1] = d
+        end
+        local len = math.min(#seq, math.random(4, 6))
+        for i = 1, len do
+          local d = seq[len - i + 1]
+          local gap = 0.11 + math.random() * 0.07 + (i / len) * 0.05
+          local hold = (i == len) and (1.00 + math.random() * 0.60) or (0.40 + math.random() * 0.40)
+          add(d, gap, 0.26 - (i / len) * 0.10 + math.random() * 0.03, hold)
+        end
+      elseif kind == 2 then
+        local n = math.random(3, 5)
+        for i = 1, n do
+          local d = chord[((i - 1) % 3) + 1] + math.floor((i - 1) / 3) * 7
+          local gap = (i == 1) and (0.08 + math.random() * 0.08) or (0.06 + math.random() * 0.05)
+          add(d, gap, 0.16 + math.random() * 0.06, 0.90 + math.random() * 0.50)
+        end
+        if not add(c1 + 7, 0.12 + math.random() * 0.08, 0.13 + math.random() * 0.04, 1.20 + math.random() * 0.50) then
+          add(c1, 0.12 + math.random() * 0.08, 0.13 + math.random() * 0.04, 1.20 + math.random() * 0.50)
+        end
+      elseif kind == 3 then
+        add(5, 0.08 + math.random() * 0.06, 0.20, 0.50)
+        add(7, 0.06 + math.random() * 0.04, 0.21, 0.45)
+        add(9, 0.06 + math.random() * 0.04, 0.22, 0.55)
+        add(8, 0.14 + math.random() * 0.08, 0.25, 0.60)
+        add(10, 0.06 + math.random() * 0.04, 0.24, 0.55)
+        add(12, 0.07 + math.random() * 0.04, 0.24, 0.60)
+        add(15, 0.10 + math.random() * 0.05, 0.26, 1.00 + math.random() * 0.50)
+      elseif kind == 4 then
+        local top = (math.random() < 0.4) and 15 or 8
+        add(top, 0.10 + math.random() * 0.06, 0.20 + math.random() * 0.04, 1.10 + math.random() * 0.50)
+        add(top - 3, 0.16 + math.random() * 0.08, 0.16 + math.random() * 0.04, 1.00 + math.random() * 0.40)
+        add(1, 0.14 + math.random() * 0.08, 0.16 + math.random() * 0.04, 1.30 + math.random() * 0.60)
+      else
+        local len = math.random(4, 6)
+        local startDeg = (math.random() < 0.5) and 8 or 5
+        for i = 0, len - 1 do
+          local d = startDeg - i
+          local gap = 0.09 + math.random() * 0.06 + i * 0.02
+          local hold = (i == len - 1) and (1.00 + math.random() * 0.50) or (0.35 + math.random() * 0.30)
+          add(d, gap, 0.24 - (i / len) * 0.08, hold)
+        end
+      end
+    end
+    return plan
+  end
+  PianoFlourishKit = { Key = DetectKey, Make = Make }
 end
 local truthB64 = table.concat({
   "AABoi8AAGvOg5waWsAABqjUOcaIIQAAauvDmDTzIc4GqMQ5w0InAABq68OYNPMg5waMuDnBpqsAAGqNQ5xokhAABq68OYNPMhzg0oxDnDQyYOcGrrw5gaQtD",
@@ -6070,24 +6271,10 @@ end
     local last = events[#events]
     local totalDur = math.max(0, (tonumber(last[1]) or 0) + (tonumber(last[2]) or 0))
     local titleText = "[" .. SourceLabel(rec) .. "] " .. rec.title
-    local warmShapes = {
-      { 25, 29, 32, 36 },
-      { 25, 27, 29, 32 },
-      { 25, 29, 32, 34 },
-      { 36, 32, 29, 25 },
-      { 34, 32, 29, 27 },
-    }
-    local warmShape = warmShapes[math.random(1, #warmShapes)]
-    local warmPlan = {}
-    local warmDur = 0
-    for i = 1, #warmShape do
-      local wk = warmShape[i]
-      warmDur = warmDur + (i == 1 and (0.14 + math.random() * 0.16) or (0.09 + math.random() * 0.20))
-      local hold = (i == #warmShape) and (0.65 + math.random() * 0.60) or (0.30 + math.random() * 0.65)
-      local vel = 0.18 + (i / #warmShape) * 0.10 + math.random() * 0.06
-      table.insert(warmPlan, { at = warmDur, key = wk, vel = vel, hold = hold })
-    end
-    warmDur = warmDur + 0.50 + math.random() * 0.30
+    local pianoKeyInfo = PianoFlourishKit.Key(events)
+    pianoLastKey = pianoKeyInfo
+    local warmPlan = PianoFlourishKit.Make(pianoKeyInfo, false)
+    local warmDur = (warmPlan[#warmPlan] and warmPlan[#warmPlan].at or 0.8) + 0.45 + math.random() * 0.30
     local warmStartAt = os.clock() + lurkDelay
     local t0 = warmStartAt + warmDur
     playingRec = rec
@@ -6200,28 +6387,26 @@ end
           if side > eqPulse[band + 1] then eqPulse[band + 1] = side end
         end
       end
-      task.wait(0.75 + math.random() * 0.35)
+      task.wait(0.55 + math.random() * 0.35)
       if pianoPlaying and pianoToken == token and IsRunActive() and env.PlayingEnabled == true then
-        local tailShapes = {
-          { 32, 29, 25 },
-          { 34, 32, 27, 25 },
-          { 36, 32, 29, 25 },
-          { 29, 25 },
-          { 34, 29, 25 },
-        }
-        local tailShape = tailShapes[math.random(1, #tailShapes)]
-        for j = 1, #tailShape do
+        local tailPlan = PianoFlourishKit.Make(pianoKeyInfo, true)
+        local tailStart = os.clock()
+        for j = 1, #tailPlan do
           if not pianoPlaying or pianoToken ~= token or not IsRunActive() then return end
           if env.PlayingEnabled ~= true then break end
-          local tk = tailShape[j]
-          local hold = (j == #tailShape) and (0.75 + math.random() * 0.65) or (0.30 + math.random() * 0.55)
-          pcall(play, tk, 0.17 + math.random() * 0.10, hold)
-          local tband = 1 + math.floor(((tk - 1) * 4) / 61)
-          if eqPulse[tband] < 0.22 then eqPulse[tband] = 0.22 end
-          if j < #tailShape then task.wait(0.09 + math.random() * 0.18) end
+          local wd = (tailStart + tailPlan[j].at) - os.clock()
+          if wd > 0 then task.wait(wd) end
+          if not pianoPlaying or pianoToken ~= token or not IsRunActive() then return end
+          if env.PlayingEnabled ~= true then break end
+          pcall(play, tailPlan[j].key, tailPlan[j].vel, tailPlan[j].hold)
+          local tband = 1 + math.floor(((tailPlan[j].key - 1) * 4) / 61)
+          local tlvl = 0.20 + tailPlan[j].vel * 0.35
+          if eqPulse[tband] < tlvl then eqPulse[tband] = tlvl end
         end
+        local tailLeft = (tailStart + tailPlan[#tailPlan].at + tailPlan[#tailPlan].hold) - os.clock()
+        if tailLeft > 0 then task.wait(math.min(tailLeft, 2.4)) end
       end
-      task.wait(1.15)
+      task.wait(0.25)
       if pianoPlaying and pianoToken == token and IsRunActive() then
         pianoPlaying = false
         ClearPlaying()
@@ -7122,10 +7307,56 @@ end
       searching = false
       refiltering = false
       loadingRec = nil
-      StopPiano()
-      ClearPlaying()
-      UpdateNowBar()
-      setStatus("已停止")
+      if pianoPlaying then
+        local myToken = pianoToken + 1
+        pianoPlaying = false
+        pianoToken = myToken
+        if PianoLurkerReset then pcall(PianoLurkerReset) end
+        ClearPlaying()
+        UpdateNowBar()
+        setStatus("正在收尾…")
+        local fading = {}
+        for i = 1, #pianoVoices do fading[#fading + 1] = pianoVoices[i] end
+        for i = 1, #fading do
+          local snd = fading[i]
+          task.spawn(function()
+            for _ = 1, 7 do
+              task.wait(0.07)
+              if snd.Parent == nil then return end
+              pcall(function() snd.Volume = snd.Volume * 0.70 end)
+            end
+            KillPianoVoice(snd, true)
+          end)
+        end
+        task.spawn(Guard("SoftStop", function()
+          local env2 = FindPianoEnv()
+          local play2 = env2 and MakeMclPlayer(env2) or nil
+          if play2 then
+            local plan = PianoFlourishKit.Make(pianoLastKey, true)
+            local st = os.clock()
+            for j = 1, #plan do
+              local wd = (st + plan[j].at) - os.clock()
+              if wd > 0 then task.wait(wd) end
+              if pianoToken ~= myToken then return end
+              pcall(play2, plan[j].key, plan[j].vel, plan[j].hold)
+              local b = 1 + math.floor(((plan[j].key - 1) * 4) / 61)
+              local lvl = 0.20 + plan[j].vel * 0.35
+              if eqPulse[b] < lvl then eqPulse[b] = lvl end
+            end
+            local endAt = st + plan[#plan].at + plan[#plan].hold
+            local left = endAt - os.clock()
+            if left > 0 then task.wait(math.min(left, 2.2)) end
+          end
+          if pianoToken == myToken then
+            setStatus("已停止")
+          end
+        end))
+      else
+        StopPiano()
+        ClearPlaying()
+        UpdateNowBar()
+        setStatus("已停止")
+      end
     end))
     conns[#conns + 1] = settingsBtn.MouseButton1Click:Connect(function()
       ShowSettingsPage(not settingsPage.Visible)
