@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.7"
+local SCRIPT_VERSION = "4.10.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1899,16 +1899,29 @@ task.spawn(function()
     pulseStroke.Color = Color3.fromHSV(((t * 0.12) % 1), 0.7, 1)
   end
 end)
+local ballPressInput, ballPressClock, ballPressPos
 TrackConn(ball.InputBegan:Connect(function(input)
   if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-  if not windowReady then return end
+  ballPressInput = input
+  ballPressClock = os.clock()
+  ballPressPos = ball.Position
+end))
+TrackConn(UserInputService.InputEnded:Connect(MarkOwnFn(function(input)
+  if input ~= ballPressInput then return end
+  ballPressInput = nil
+  if not windowReady or not ballPressPos then return end
+  local dx = math.abs(ball.Position.X.Offset - ballPressPos.X.Offset)
+  local dy = math.abs(ball.Position.Y.Offset - ballPressPos.Y.Offset)
+  ballPressPos = nil
+  if dx > 4 or dy > 4 then return end
+  if os.clock() - ballPressClock > 0.6 then return end
   if Window.Closed then
     Window:Open()
     pcall(function() WindUI:ToggleAcrylic(false) end)
   else
     Window:Close()
   end
-end))
+end)))
 task.spawn(function()
   while (not Window or not Window.TabModule) and IsRunActive() do task.wait(0.1) end
   if not IsRunActive() then return end
