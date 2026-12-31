@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.9.9"
+local SCRIPT_VERSION = "4.10.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -815,6 +815,16 @@ local HD_B64 = {
 }
 local HD_PATHS = {}
 for i = 1, #HD_B64 do HD_PATHS[i] = Folder .. "/live_bg_v3s_hd_" .. i .. ".jpg" end
+-- 高清动态背景 v4s：960x712 · 36 帧 · 24fps · 每帧一张图(≤1024)；首次运行自动下载，失败则回退到内嵌的 v3s
+local HD4_W, HD4_H = 960, 712
+local HD4_COLS, HD4_PER, HD4_COUNT = 1, 1, 36
+local HD4_FRAMES = 36
+local HD4_TIME = 1 / 24
+local HD4_URLS, HD4_PATHS = {}, {}
+for i = 1, HD4_COUNT do
+  HD4_URLS[i] = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/bg_v4s/frame_" .. i .. ".jpg"
+  HD4_PATHS[i] = Folder .. "/live_bg_v4s_hd_" .. i .. ".jpg"
+end
 local function DecodeBase64(data)
   local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   local lookup = {}
@@ -862,6 +872,7 @@ pcall(function()
     if n then keep[n] = true end
   end
   for i = 1, #HD_PATHS do KeepName(HD_PATHS[i]) end
+  for i = 1, #HD4_PATHS do KeepName(HD4_PATHS[i]) end
   KeepName(AssetInit.ICON_PATH)
   KeepName(AssetInit.BADGE_PATH)
   local okList, items = pcall(listfiles, Folder)
@@ -889,9 +900,16 @@ task.spawn(function()
     if ok and validator(data) then return true, data end
     return false, nil
   end
+  local bg4Need = {}
+  for i = 1, #HD4_PATHS do
+    if not FileHas(HD4_PATHS[i], IsBgJpeg) then bg4Need[#bg4Need + 1] = i end
+  end
+  local bgUseV4 = (#bg4Need == 0)
   local bgNeed = {}
-  for i = 1, #HD_PATHS do
-    if not FileHas(HD_PATHS[i], IsBgJpeg) then bgNeed[#bgNeed + 1] = i end
+  if not bgUseV4 then
+    for i = 1, #HD_PATHS do
+      if not FileHas(HD_PATHS[i], IsBgJpeg) then bgNeed[#bgNeed + 1] = i end
+    end
   end
   local iconOk, iconData = FileHas(AssetInit.ICON_PATH, AssetInit.IsJpeg)
   if not iconOk and typeof(writefile) == "function" then
@@ -925,7 +943,7 @@ task.spawn(function()
   local badgeOk = FileHas(AssetInit.BADGE_PATH, AssetInit.IsPngData)
   local needIcon = not iconOk
   local needBadge = not badgeOk
-  local hadInit = (#bgNeed > 0) or needIcon or needBadge
+  local hadInit = (#bg4Need > 0) or needIcon or needBadge
 
   local initParent = nil
   pcall(function()
@@ -1178,10 +1196,10 @@ task.spawn(function()
   local totalSteps = 0
   if needIcon then totalSteps = totalSteps + 1 end
   if needBadge then totalSteps = totalSteps + 1 end
-  totalSteps = totalSteps + #bgNeed
+  totalSteps = totalSteps + #bg4Need
   totalSteps = totalSteps + 1
   totalSteps = totalSteps + 1
-  if #bgNeed > 0 then totalSteps = totalSteps + 1 end
+  if #bg4Need > 0 then totalSteps = totalSteps + 1 end
   totalSteps = totalSteps + 1
 
   local doneSteps = 0
@@ -1245,24 +1263,59 @@ task.spawn(function()
     StepDone("正在下载认证徽章")
   end
   local failed = false
-  for k, idx in ipairs(bgNeed) do
-    if not IsRunActive() then if splash then splash.destroy() end return end
-    SetStatus("正在写入背景 " .. k .. " / " .. #bgNeed)
-    local okDec, body = pcall(DecodeBase64, HD_B64[idx])
-    local okW = false
-    if okDec and IsBgJpeg(body) and typeof(writefile) == "function" then
-      okW = pcall(writefile, HD_PATHS[idx], body)
-      if not okW then
-        pcall(function()
-          if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(HD_PATHS[idx]) then delfile(HD_PATHS[idx]) end
-        end)
-        okW = pcall(writefile, HD_PATHS[idx], body)
-      end
+  local bgPrepared = false
+  local function WriteBgBody(path, body)
+    if typeof(body) ~= "string" or not IsBgJpeg(body) or body:sub(-2) ~= string.char(255, 217) or typeof(writefile) ~= "function" then return false end
+    local okW = pcall(writefile, path, body)
+    if not okW then
+      pcall(function()
+        if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(path) then delfile(path) end
+      end)
+      okW = pcall(writefile, path, body)
     end
-    if not okW then failed = true break end
-    StepDone("正在写入背景 " .. k .. " / " .. #bgNeed)
+    if not okW then return false end
+    local okR, got = pcall(readfile, path)
+    return okR and got == body
   end
-  local bgPrepared = #bgNeed > 0 and not failed
+  if #bg4Need > 0 then
+    for k, idx in ipairs(bg4Need) do
+      if not IsRunActive() then if splash then splash.destroy() end return end
+      SetStatus("正在下载高清背景 " .. k .. " / " .. #bg4Need)
+      local okGet, body = pcall(AssetInit.DownloadRaw, HD4_URLS[idx])
+      if not okGet then body = nil end
+      if not WriteBgBody(HD4_PATHS[idx], body) then failed = true break end
+      StepDone("正在下载高清背景 " .. k .. " / " .. #bg4Need)
+    end
+    if failed then
+      -- 下载失败：清掉残缺的高清文件，回退到内嵌的 v3s 背景
+      if typeof(delfile) == "function" and typeof(isfile) == "function" then
+        for _, idx in ipairs(bg4Need) do
+          pcall(function() if isfile(HD4_PATHS[idx]) then delfile(HD4_PATHS[idx]) end end)
+        end
+      end
+      failed = false
+      bgUseV4 = false
+      if #bgNeed > 0 then totalSteps = totalSteps + #bgNeed end
+      for k, idx in ipairs(bgNeed) do
+        if not IsRunActive() then if splash then splash.destroy() end return end
+        SetStatus("正在写入背景 " .. k .. " / " .. #bgNeed)
+        local okDec, body = pcall(DecodeBase64, HD_B64[idx])
+        if not okDec then body = nil end
+        if not WriteBgBody(HD_PATHS[idx], body) then failed = true break end
+        StepDone("正在写入背景 " .. k .. " / " .. #bgNeed)
+      end
+      if not failed then bgPrepared = (#bgNeed > 0) end
+    else
+      bgUseV4 = true
+      bgPrepared = true
+    end
+  end
+  if bgUseV4 then
+    HD_W, HD_H = HD4_W, HD4_H
+    HD_COLS, HD_PER, HD_COUNT = HD4_COLS, HD4_PER, HD4_FRAMES
+    HD_TIME = HD4_TIME
+    HD_PATHS = HD4_PATHS
+  end
   if failed then
     if splash then
       splash.fail("背景初始化失败")
@@ -1289,7 +1342,12 @@ task.spawn(function()
   end
 
   if iconOk then
-    local id = AssetInit.LoadBallIconAsset()
+    local id = nil
+    for attempt = 1, 3 do
+      id = AssetInit.LoadBallIconAsset()
+      if id then break end
+      task.wait(0.12)
+    end
     if id then
       AssetInit.iconAsset = id
       if AssetInit.ballRef then AssetInit.ApplyBallImage(AssetInit.ballRef, AssetInit.iconAsset) end
@@ -1303,7 +1361,12 @@ task.spawn(function()
     local okFile = typeof(isfile) == "function" and isfile(HD_PATHS[i])
     local okA, id = false, nil
     if okFile and typeof(getcustomasset) == "function" then
-      okA, id = pcall(getcustomasset, HD_PATHS[i])
+      for attempt = 1, 3 do
+        okA, id = pcall(getcustomasset, HD_PATHS[i])
+        if okA and typeof(id) == "string" and id ~= "" then break end
+        okA = false
+        task.wait(0.12)
+      end
     end
     if okA and typeof(id) == "string" and id ~= "" then
       ids[i] = id
