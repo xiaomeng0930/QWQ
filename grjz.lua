@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.6"
+local SCRIPT_VERSION = "4.10.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -349,7 +349,7 @@ end)
 local ICON_B64 = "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"
 local AssetInit = {
   ICON_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/zgr.jpg",
-  ICON_PATH = Folder .. "/xfqUI_v4.jpg",
+  ICON_PATH = Folder .. "/xfqUI_v5.jpg",
   LEGACY_ICON_PATH = Folder .. "/assets/xfqUI_v4.jpg",
   BADGE_URL = "https://raw.githubusercontent.com/xiaomeng0930/QWQ/main/Roblox_Verified_Badge.png",
   BADGE_PATH = Folder .. "/verified_badge_v3.png",
@@ -412,11 +412,6 @@ function AssetInit.ApplyBallImage(target, asset)
     target.Image = asset
     target.ImageTransparency = 0
     target.ImageColor3 = Color3.new(1, 1, 1)
-  end)
-  pcall(function()
-    if Content and Content.fromUri then
-      target.ImageContent = Content.fromUri(asset)
-    end
   end)
 end
 function AssetInit.CustomAssetId(path, tries, delay)
@@ -1114,7 +1109,7 @@ task.spawn(function()
     statusLabel.Font = Enum.Font.Gotham
     statusLabel.TextSize = 14
     statusLabel.TextColor3 = Color3.fromHex("#C9D8F4")
-    statusLabel.Text = "正在初始化资源"
+    statusLabel.Text = "正在初始化"
     statusLabel.Parent = card
 
     local tipLabel = Instance.new("TextLabel")
@@ -1227,7 +1222,7 @@ task.spawn(function()
     doneSteps = doneSteps + 1
     if doneSteps > totalSteps then doneSteps = totalSteps end
     if splash then
-      splash.set(doneSteps, totalSteps, text or "正在初始化资源")
+      splash.set(doneSteps, totalSteps, text or "正在初始化")
       task.wait(0.02)
     end
   end
@@ -1241,14 +1236,14 @@ task.spawn(function()
   if hadInit then
     splash = BuildInitSplash()
     if splash then
-      splash.set(0, totalSteps, "正在初始化资源")
+      splash.set(0, totalSteps, "正在初始化")
       task.wait(0.03)
     end
   end
 
   if needIcon then
     if not IsRunActive() then if splash then splash.destroy() end return end
-    SetStatus("正在下载悬浮球图标")
+    SetStatus("正在初始化")
     local data = AssetInit.DownloadRaw(AssetInit.ICON_URL)
     if data and AssetInit.IsJpeg(data) and typeof(writefile) == "function" then
       local okW = pcall(writefile, AssetInit.ICON_PATH, data)
@@ -1260,11 +1255,11 @@ task.spawn(function()
       end
       if okW then iconOk = true iconData = data end
     end
-    StepDone("正在下载悬浮球图标")
+    StepDone("正在初始化")
   end
   if needBadge then
     if not IsRunActive() then if splash then splash.destroy() end return end
-    SetStatus("正在下载认证徽章")
+    SetStatus("正在初始化")
     local data = AssetInit.DownloadRaw(AssetInit.BADGE_URL)
     if data and AssetInit.IsPngData(data) and typeof(writefile) == "function" then
       local okW = pcall(writefile, AssetInit.BADGE_PATH, data)
@@ -1276,7 +1271,7 @@ task.spawn(function()
       end
       if okW then badgeOk = true end
     end
-    StepDone("正在下载认证徽章")
+    StepDone("正在初始化")
   end
   local failed = false
   local bgPrepared = false
@@ -1296,11 +1291,11 @@ task.spawn(function()
   if #bg4Need > 0 then
     for k, idx in ipairs(bg4Need) do
       if not IsRunActive() then if splash then splash.destroy() end return end
-      SetStatus("正在下载高清背景 " .. k .. " / " .. #bg4Need)
+      SetStatus("正在初始化")
       local okGet, body = pcall(AssetInit.DownloadRaw, HD4_URLS[idx])
       if not okGet then body = nil end
       if not WriteBgBody(HD4_PATHS[idx], body) then failed = true break end
-      StepDone("正在下载高清背景 " .. k .. " / " .. #bg4Need)
+      StepDone("正在初始化")
     end
     if failed then
       -- 下载失败：清掉残缺的高清文件，回退到内嵌的 v3s 背景
@@ -1314,11 +1309,11 @@ task.spawn(function()
       if #bgNeed > 0 then totalSteps = totalSteps + #bgNeed end
       for k, idx in ipairs(bgNeed) do
         if not IsRunActive() then if splash then splash.destroy() end return end
-        SetStatus("正在写入背景 " .. k .. " / " .. #bgNeed)
+        SetStatus("正在初始化")
         local okDec, body = pcall(DecodeBase64, HD_B64[idx])
         if not okDec then body = nil end
         if not WriteBgBody(HD_PATHS[idx], body) then failed = true break end
-        StepDone("正在写入背景 " .. k .. " / " .. #bgNeed)
+        StepDone("正在初始化")
       end
       if not failed then bgPrepared = (#bgNeed > 0) end
     else
@@ -1346,7 +1341,7 @@ task.spawn(function()
   end
 
   -- 资源处理完毕，等主脚本把界面全部构建完成后再继续（所有内容加载完才显示主界面）
-  SetStatus("正在构建界面")
+  SetStatus("正在初始化")
   if not WaitUiReady() then
     if splash then
       splash.fail("初始化失败")
@@ -1377,7 +1372,7 @@ task.spawn(function()
       end)
     end
   end
-  StepDone("正在加载图标资源")
+  StepDone("正在初始化")
 
   local function LoadBgIds()
     local out = {}
@@ -1419,7 +1414,7 @@ task.spawn(function()
   end
   local oldMini = bg:FindFirstChild("LiveSpriteBg")
   if oldMini then pcall(function() oldMini:Destroy() end) end
-  SetStatus("正在组装背景")
+  SetStatus("正在初始化")
   local hdLabels = {}
   for i = 1, #ids do
     local label = bg:FindFirstChild("LiveHdBg" .. i)
@@ -1471,10 +1466,10 @@ task.spawn(function()
       end
     end
   end
-  StepDone("正在组装背景")
+  StepDone("正在初始化")
 
   if bgPrepared then
-    SetStatus("正在预加载背景")
+    SetStatus("正在初始化")
     local preloaded = false
     task.spawn(function()
       pcall(function() game:GetService("ContentProvider"):PreloadAsync(hdLabels) end)
@@ -1484,7 +1479,7 @@ task.spawn(function()
     while not preloaded and os.clock() - tWarm < 12 do task.wait(0.1) end
     task.wait(0.18)
     ShowAround(1)
-    StepDone("正在预加载背景")
+    StepDone("正在初始化")
   else
     ShowAround(1)
   end
@@ -1834,7 +1829,7 @@ end
 pcall(function() if getgenv then getgenv().AnimeBall = ballGui end end)
 ballGuiRef = ballGui
 MarkUI(ballGui)
-local ball = Instance.new("ImageButton")
+local ball = Instance.new("ImageLabel")
 ball.Name = "Ball"
 ball.Size = UDim2.fromOffset(BALL_SIZE, BALL_SIZE)
 ball.Position = UDim2.new(0, 30, 0.5, -BALL_SIZE / 2)
@@ -1846,7 +1841,6 @@ ball.ImageColor3 = Color3.new(1, 1, 1)
 ball.ScaleType = Enum.ScaleType.Crop
 ball.ZIndex = 10
 ball.Active = true
-ball.AutoButtonColor = false
 ball.Draggable = true
 ball.Parent = ballGui
 AssetInit.ballRef = ball
@@ -1905,7 +1899,8 @@ task.spawn(function()
     pulseStroke.Color = Color3.fromHSV(((t * 0.12) % 1), 0.7, 1)
   end
 end)
-TrackConn(ball.MouseButton1Down:Connect(function()
+TrackConn(ball.InputBegan:Connect(function(input)
+  if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
   if not windowReady then return end
   if Window.Closed then
     Window:Open()
