@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.5"
+local SCRIPT_VERSION = "4.10.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1834,7 +1834,7 @@ end
 pcall(function() if getgenv then getgenv().AnimeBall = ballGui end end)
 ballGuiRef = ballGui
 MarkUI(ballGui)
-local ball = Instance.new("ImageLabel")
+local ball = Instance.new("ImageButton")
 ball.Name = "Ball"
 ball.Size = UDim2.fromOffset(BALL_SIZE, BALL_SIZE)
 ball.Position = UDim2.new(0, 30, 0.5, -BALL_SIZE / 2)
@@ -1846,6 +1846,8 @@ ball.ImageColor3 = Color3.new(1, 1, 1)
 ball.ScaleType = Enum.ScaleType.Crop
 ball.ZIndex = 10
 ball.Active = true
+ball.AutoButtonColor = false
+ball.Draggable = true
 ball.Parent = ballGui
 AssetInit.ballRef = ball
 local ballCorner = Instance.new("UICorner")
@@ -1903,52 +1905,15 @@ task.spawn(function()
     pulseStroke.Color = Color3.fromHSV(((t * 0.12) % 1), 0.7, 1)
   end
 end)
-local dragging = false
-local dragStart, startPos
-local clickStartTime, clickStartPos
-local hasDragged = false
-local originalMouseBehavior = UserInputService.MouseBehavior
-TrackConn(ball.InputBegan:Connect(function(input)
-  if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-    dragging = true
-    hasDragged = false
-    dragStart = input.Position
-    startPos = ball.Position
-    clickStartTime = tick()
-    clickStartPos = input.Position
-    originalMouseBehavior = UserInputService.MouseBehavior
-    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+TrackConn(ball.MouseButton1Down:Connect(function()
+  if not windowReady then return end
+  if Window.Closed then
+    Window:Open()
+    pcall(function() WindUI:ToggleAcrylic(false) end)
+  else
+    Window:Close()
   end
 end))
-TrackConn(UserInputService.InputChanged:Connect(MarkOwnFn(function(input)
-  if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-    local delta = input.Position - dragStart
-    if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then hasDragged = true end
-    ball.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-    UpdatePulsePosition()
-  end
-end)))
-TrackConn(UserInputService.InputEnded:Connect(MarkOwnFn(function(input)
-  if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-    if dragging then
-      dragging = false
-      UserInputService.MouseBehavior = originalMouseBehavior
-      if not hasDragged and clickStartPos then
-        local moved = (input.Position - clickStartPos).Magnitude
-        local elapsed = tick() - clickStartTime
-        if moved < 8 and elapsed < 0.5 and windowReady then
-          if Window.Closed then
-            Window:Open()
-            pcall(function() WindUI:ToggleAcrylic(false) end)
-          else
-            Window:Close()
-          end
-        end
-      end
-      clickStartPos = nil
-    end
-  end
-end)))
 task.spawn(function()
   while (not Window or not Window.TabModule) and IsRunActive() do task.wait(0.1) end
   if not IsRunActive() then return end
