@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.0"
+local SCRIPT_VERSION = "4.10.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -419,13 +419,22 @@ function AssetInit.ApplyBallImage(target, asset)
     end
   end)
 end
-function AssetInit.LoadBallIconAsset()
+function AssetInit.CustomAssetId(path, tries, delay)
   if typeof(getcustomasset) ~= "function" then return nil end
-  local aok, id = pcall(getcustomasset, AssetInit.ICON_PATH)
-  if aok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then
-    return tostring(id)
+  tries = tries or 4
+  delay = delay or 0.2
+  for attempt = 1, tries do
+    local ok, id = pcall(getcustomasset, path)
+    if ok and id ~= nil and id ~= false then
+      local s = tostring(id)
+      if s ~= "" and s ~= "nil" then return s end
+    end
+    if attempt < tries then task.wait(delay) end
   end
   return nil
+end
+function AssetInit.LoadBallIconAsset()
+  return AssetInit.CustomAssetId(AssetInit.ICON_PATH, 6, 0.25)
 end
 AssetInit.ClearIconCache()local function BuildTheme(h1, h2, h3)
   return {
@@ -891,6 +900,13 @@ task.spawn(function()
   local function IsBgJpeg(data)
     return typeof(data) == "string" and #data > 50000 and data:sub(1, 2) == string.char(255, 216)
   end
+  local function InitLog(text)
+    pcall(function()
+      if typeof(writefile) == "function" then
+        writefile(Folder .. "/init_last.txt", tostring(text))
+      end
+    end)
+  end
   local function FileHas(path, validator)
     if typeof(isfile) ~= "function" or typeof(readfile) ~= "function" then return false, nil end
     local exists = false
@@ -1342,44 +1358,58 @@ task.spawn(function()
   end
 
   if iconOk then
-    local id = nil
-    for attempt = 1, 3 do
-      id = AssetInit.LoadBallIconAsset()
-      if id then break end
-      task.wait(0.12)
-    end
+    local id = AssetInit.LoadBallIconAsset()
     if id then
       AssetInit.iconAsset = id
       if AssetInit.ballRef then AssetInit.ApplyBallImage(AssetInit.ballRef, AssetInit.iconAsset) end
+    elseif AssetInit.ballRef then
+      task.spawn(function()
+        for attempt = 1, 20 do
+          if not IsRunActive() then return end
+          task.wait(1.5)
+          local retryId = AssetInit.CustomAssetId(AssetInit.ICON_PATH, 2, 0.2)
+          if retryId then
+            AssetInit.iconAsset = retryId
+            AssetInit.ApplyBallImage(AssetInit.ballRef, retryId)
+            return
+          end
+        end
+      end)
     end
   end
   StepDone("正在加载图标资源")
 
-  local ids = {}
-  local okAll = true
-  for i = 1, #HD_PATHS do
-    local okFile = typeof(isfile) == "function" and isfile(HD_PATHS[i])
-    local okA, id = false, nil
-    if okFile and typeof(getcustomasset) == "function" then
-      for attempt = 1, 3 do
-        okA, id = pcall(getcustomasset, HD_PATHS[i])
-        if okA and typeof(id) == "string" and id ~= "" then break end
-        okA = false
-        task.wait(0.12)
-      end
+  local function LoadBgIds()
+    local out = {}
+    for i = 1, #HD_PATHS do
+      local okFile = typeof(isfile) == "function" and isfile(HD_PATHS[i])
+      local id = nil
+      if okFile then id = AssetInit.CustomAssetId(HD_PATHS[i], 3, 0.2) end
+      if id then out[i] = id else return nil, i end
     end
-    if okA and typeof(id) == "string" and id ~= "" then
-      ids[i] = id
-    else
-      okAll = false
-      break
-    end
+    return out, nil
   end
+  local ids, failIdx = LoadBgIds()
+  local okAll = ids ~= nil
+  local bgWindowShown = false
   if not okAll then
+    -- 图片转资源 ID 暂时失败：先照常显示主界面，后台每 1.5 秒重试（最多约 30 秒），成功后自动补挂背景
+    CopyDiag(string.format("[grjz %s] 背景资源加载失败 idx=%s file=%s", SCRIPT_VERSION, tostring(failIdx), tostring(HD_PATHS[failIdx or 1])))
     if splash then splash.destroy() splash = nil end
-    FailBackground()
     ShowMainWindow()
-    return
+    bgWindowShown = true
+    for attempt = 1, 20 do
+      if not IsRunActive() then return end
+      task.wait(1.5)
+      if not Window or Window.Destroyed then return end
+      ids, failIdx = LoadBgIds()
+      if ids then okAll = true break end
+    end
+    if not okAll then
+      InitLog(string.format("%s | bg=%s ids=fail idx=%s", SCRIPT_VERSION, bgUseV4 and "v4s" or "v3s", tostring(failIdx)))
+      FailBackground()
+      return
+    end
   end
   local root = Window.UIElements.Main
   local bg = root:FindFirstChild("Background") or root
@@ -1465,7 +1495,8 @@ task.spawn(function()
     splash.destroy()
     splash = nil
   end
-  ShowMainWindow()
+  InitLog(string.format("%s | bg=%s need4=%d need=%d prepared=%s icon=%s badge=%s wait=%s", SCRIPT_VERSION, bgUseV4 and "v4s" or "v3s", #bg4Need, #bgNeed, tostring(bgPrepared), tostring(iconOk), tostring(badgeOk), tostring(bgWindowShown)))
+  if not bgWindowShown then ShowMainWindow() end
   local frameIndex = 0
   local acc = 0
   local conn2
@@ -1495,10 +1526,8 @@ end)
 end
 do
 local function LoadVerifiedBadgeAsset()
-  if typeof(getcustomasset) ~= "function" then return nil end
-  local ok, id = pcall(getcustomasset, AssetInit.BADGE_PATH)
-  if ok and id ~= nil and id ~= false and tostring(id) ~= "" and tostring(id) ~= "nil" then return tostring(id) end
-  return nil
+  if not AssetInit or typeof(AssetInit.CustomAssetId) ~= "function" then return nil end
+  return AssetInit.CustomAssetId(AssetInit.BADGE_PATH, 5, 0.25)
 end
 local function FindUserLabelPair()
   local mainGui = Window and Window.UIElements and Window.UIElements.Main
