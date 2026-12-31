@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.4"
+local SCRIPT_VERSION = "4.10.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12049,6 +12049,125 @@ function AI.choose(b, side, timeLimit)
     end
   })
 end)()
+
+do
+  local swordAoeEnabled = false
+  local swordAoeGen = 0
+  local swordAoeConn = nil
+  local swordAoeBound = setmetatable({}, { __mode = "k" })
+  local swordAoeSwinging = false
+  local swordAoeRadius = 14
+  local SWORD_AOE_NAME = "ClassicSword"
+
+  local function StopSwordAoe()
+    swordAoeEnabled = false
+    swordAoeGen = swordAoeGen + 1
+    if swordAoeConn then
+      pcall(function() swordAoeConn:Disconnect() end)
+      swordAoeConn = nil
+    end
+  end
+  TrackCleanup(StopSwordAoe)
+
+  local function SwordAoeTargets(myChar)
+    local list = {}
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return list end
+    local myPos = myRoot.Position
+    for _, plr in ipairs(Players:GetPlayers()) do
+      if plr ~= player then
+        local ch = plr.Character
+        if ch then
+          local hum = ch:FindFirstChildOfClass("Humanoid")
+          if hum and hum.Health > 0 then
+            local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch:FindFirstChild("Head")
+            if root and (root.Position - myPos).Magnitude <= swordAoeRadius then
+              local sameTeam = (not player.Neutral) and (not plr.Neutral) and player.TeamColor == plr.TeamColor
+              if not sameTeam then
+                list[#list + 1] = root
+              end
+            end
+          end
+        end
+      end
+    end
+    return list
+  end
+
+  local function SwordAoeSwing(tool)
+    if swordAoeSwinging then return end
+    local gen = swordAoeGen
+    swordAoeSwinging = true
+    task.spawn(function()
+      pcall(function()
+        task.wait(0.05)
+        local handle = tool:FindFirstChild("Handle")
+        local myChar = player.Character
+        if not handle or not myChar or tool.Parent ~= myChar then return end
+        local targets = SwordAoeTargets(myChar)
+        for _, part in ipairs(targets) do
+          if not swordAoeEnabled or swordAoeGen ~= gen or tool.Parent ~= myChar then break end
+          pcall(function() firetouchinterest(handle, part, 0) end)
+          task.wait(0.04)
+          pcall(function() firetouchinterest(handle, part, 1) end)
+          task.wait(0.02)
+        end
+      end)
+      swordAoeSwinging = false
+    end)
+  end
+
+  local function SwordAoeBind(tool)
+    if swordAoeBound[tool] then return end
+    swordAoeBound[tool] = true
+    TrackConn(tool.Activated:Connect(function()
+      if swordAoeEnabled then
+        SwordAoeSwing(tool)
+      end
+    end))
+  end
+
+  local function SwordAoeScan()
+    local myChar = player.Character
+    if myChar then
+      local tool = myChar:FindFirstChild(SWORD_AOE_NAME)
+      if tool and tool:IsA("Tool") then SwordAoeBind(tool) end
+    end
+    local pack = player:FindFirstChildOfClass("Backpack")
+    if pack then
+      local tool = pack:FindFirstChild(SWORD_AOE_NAME)
+      if tool and tool:IsA("Tool") then SwordAoeBind(tool) end
+    end
+  end
+
+  MinigameTab:Toggle({
+    Title = "剑斗范围剑",
+    Desc = "挥剑命中周围所有目标",
+    Default = false,
+    Callback = function(state)
+      StopSwordAoe()
+      if not state then
+        WindUI:Notify({ Title = "剑斗范围剑", Content = "已关闭", Duration = 2 })
+        return
+      end
+      if not IsRunActive() then return end
+      swordAoeEnabled = true
+      local gen = swordAoeGen
+      pcall(SwordAoeScan)
+      if not swordAoeConn then
+        local acc = 0
+        swordAoeConn = TrackConn(RunService.Heartbeat:Connect(function(dt)
+          if not swordAoeEnabled or swordAoeGen ~= gen then return end
+          acc = acc + dt
+          if acc < 0.25 then return end
+          acc = 0
+          pcall(SwordAoeScan)
+        end))
+      end
+      WindUI:Notify({ Title = "剑斗范围剑", Content = "已开启", Duration = 2 })
+    end
+  })
+end
 
 MinigameTab:Section({ Title = "管理员小游戏" })
 MinigameTab:Toggle({
