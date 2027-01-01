@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.11.2"
+local SCRIPT_VERSION = "4.11.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2781,7 +2781,6 @@ local function PianoAssistApply(gui, exitBtn)
           local isBtn = d:IsA("GuiButton")
           pianoAssistStyled[d] = {
             bg = d.BackgroundTransparency,
-            visible = d.Visible,
             img = isImg and d.ImageTransparency or nil,
             active = (not isBtn) and d.Active or nil,
           }
