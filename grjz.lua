@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.8"
+local SCRIPT_VERSION = "4.10.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10682,9 +10682,6 @@ end
       for i = 1, 225 do
         if b[i] == me then myStoneCount = myStoneCount + 1 end
       end
-      if myStoneCount == 0 and not keepComputeBudget then
-        return cells[1].x, cells[1].y, "opening"
-      end
       local myWins = findWinCells(b, me, cells)
       if #myWins > 0 then return myWins[1].x, myWins[1].y, "win" end
       local oppWins = findWinCells(b, opp, cells)
@@ -10700,7 +10697,7 @@ end
           if #wins >= 2 then return c.x, c.y, "double" end
         end
       end
-      local vcfMove, vcfAborted = findVCF(b, me, 10, t0 + 0.28, nowFn, allowFrame)
+      local vcfMove, vcfAborted = findVCF(b, me, 10, t0 + 0.34, nowFn, allowFrame)
       if vcfMove then return vcfMove.x, vcfMove.y, "vcf" end
       local hardHint = vcfAborted == true
       local oppDouble = nil
@@ -10722,7 +10719,7 @@ end
       end
       local rootMoves = {}
       for i = 1, math.min(#cells, 14) do rootMoves[#rootMoves + 1] = cells[i] end
-      local deadline = t0 + 0.9
+      local deadline = t0 + (keepComputeBudget and 1.2 or 0.9)
       local aborted = false
       local hard = hardHint
       local nodes = 0
@@ -10786,7 +10783,18 @@ end
           if isWinAt(b, c.x, c.y, me) then
             score = WIN_SCORE + 100000
           else
-            score = -negamax(opp, d - 1, -INF, -alpha)
+            local oppHasVcf = false
+            if d == 6 then
+              local subDeadline = nowFn() + 0.035
+              if subDeadline > deadline then subDeadline = deadline end
+              local vcfRes = findVCF(b, opp, 6, subDeadline, nowFn, allowFrame)
+              if vcfRes then oppHasVcf = true end
+            end
+            if oppHasVcf then
+              score = -WIN_SCORE + 2000
+            else
+              score = -negamax(opp, d - 1, -INF, -alpha)
+            end
           end
           b[c.idx] = 0
           if aborted then break end
