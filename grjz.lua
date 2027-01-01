@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.11.0"
+local SCRIPT_VERSION = "4.11.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2556,13 +2556,27 @@ end
 local function FindPianoEnv()
   local pg = player:FindFirstChild("PlayerGui")
   local gui = pg and pg:FindFirstChild("PianoGui")
-  local main = gui and gui:FindFirstChild("Main", true)
-  if not main then return nil end
-  local ok, env = pcall(getsenv, main)
-  if ok and type(env) == "table" and type(env.PlayNoteClient) == "function" then
-    return env
+  if not gui then return nil end
+  local main = gui:FindFirstChild("Main", true)
+  if main then
+    local ok, env = pcall(getsenv, main)
+    if ok and type(env) == "table" and type(env.PlayNoteClient) == "function" then
+      return env
+    end
   end
-  return nil
+  -- 新版钢琴（PianoGui.Main 拆成 Keyboard/PianoView/PianoVoices/PianoPresentation）：没有 PlayNoteClient 全局
+  local connector = workspace:FindFirstChild("GlobalPianoConnector")
+  if not connector then return nil end
+  local performing = false
+  pcall(function() performing = player:GetAttribute("PianoPerforming") == true end)
+  return {
+    PlayingEnabled = performing,
+    SoundFolder = gui:FindFirstChild("SoundFolder", true) or gui,
+    LocalSounds = { "78413131279275" },
+    Connector = connector,
+    PlayFlag = true,
+    HighlightPianoKey = nil,
+  }
 end
 local pianoHideKeys = true
 local pianoShowRange = true
@@ -3275,7 +3289,7 @@ local function MakeMclPlayer(env)
       KillPianoVoice(s, true)
     end)
     if env.HighlightPianoKey then pcall(env.HighlightPianoKey, n, false) end
-    if env.Connector then pcall(function() env.Connector:FireServer("play", n, false) end) end
+    if env.Connector then pcall(function() env.Connector:FireServer("play", n, env.PlayFlag == true) end) end
   end
 end
 local PianoFlourishKit = nil
