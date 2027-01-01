@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.22.0"
+local SCRIPT_VERSION = "4.23.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -1848,7 +1848,7 @@ local ballCorner = Instance.new("UICorner")
 ballCorner.CornerRadius = SettingsStore.Corner(SettingsStore.BallShape)
 ballCorner.Parent = ball
 local stroke = Instance.new("UIStroke")
-stroke.Thickness = 1.5
+stroke.Thickness = 2
 stroke.ApplyStrokeMode = "Border"
 stroke.Color = Color3.fromHex("#ffffff")
 stroke.Transparency = 0.05
@@ -1857,46 +1857,72 @@ local strokeGrad = Instance.new("UIGradient")
 strokeGrad.Rotation = 45
 strokeGrad.Color = ColorSequence.new({
   ColorSequenceKeypoint.new(0, Color3.fromHex("#ff6ec7")),
-  ColorSequenceKeypoint.new(0.5, Color3.fromHex("#7873f5")),
+  ColorSequenceKeypoint.new(0.33, Color3.fromHex("#7873f5")),
+  ColorSequenceKeypoint.new(0.66, Color3.fromHex("#22d3ee")),
   ColorSequenceKeypoint.new(1, Color3.fromHex("#ff6ec7")),
 })
 strokeGrad.Parent = stroke
-local pulseRing = Instance.new("Frame")
-pulseRing.Name = "PulseRing"
-pulseRing.Size = UDim2.fromOffset(BALL_SIZE, BALL_SIZE)
-pulseRing.Position = UDim2.new(ball.Position.X.Scale, ball.Position.X.Offset + BALL_SIZE / 2, ball.Position.Y.Scale, ball.Position.Y.Offset + BALL_SIZE / 2)
-pulseRing.AnchorPoint = Vector2.new(0.5, 0.5)
-pulseRing.BackgroundTransparency = 1
-pulseRing.ZIndex = 8
-pulseRing.Active = false
-pulseRing.Parent = ballGui
-local pulseCorner = Instance.new("UICorner")
-pulseCorner.CornerRadius = SettingsStore.Corner(SettingsStore.BallShape)
-pulseCorner.Parent = pulseRing
-local pulseStroke = Instance.new("UIStroke")
-pulseStroke.Thickness = 1.2
-pulseStroke.Color = Color3.fromHex("#ff6ec7")
-pulseStroke.Transparency = 0.3
-pulseStroke.Parent = pulseRing
+local gloss = Instance.new("Frame")
+gloss.Name = "Gloss"
+gloss.AnchorPoint = Vector2.new(0.5, 0)
+gloss.Position = UDim2.fromScale(0.5, 0.07)
+gloss.Size = UDim2.fromScale(0.7, 0.32)
+gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+gloss.BackgroundTransparency = 0
+gloss.BorderSizePixel = 0
+gloss.ZIndex = 11
+gloss.Active = false
+gloss.Parent = ball
+local glossCorner = Instance.new("UICorner")
+glossCorner.CornerRadius = UDim.new(1, 0)
+glossCorner.Parent = gloss
+local glossGrad = Instance.new("UIGradient")
+glossGrad.Rotation = 90
+glossGrad.Transparency = NumberSequence.new({
+  NumberSequenceKeypoint.new(0, 0.78),
+  NumberSequenceKeypoint.new(0.55, 0.92),
+  NumberSequenceKeypoint.new(1, 1),
+})
+glossGrad.Parent = gloss
+local halo = Instance.new("Frame")
+halo.Name = "Halo"
+halo.AnchorPoint = Vector2.new(0.5, 0.5)
+halo.Position = UDim2.fromScale(0.5, 0.5)
+halo.Size = UDim2.fromScale(1, 1)
+halo.BackgroundTransparency = 1
+halo.BorderSizePixel = 0
+halo.ZIndex = 12
+halo.Active = false
+halo.Parent = ball
+local haloCorner = Instance.new("UICorner")
+haloCorner.CornerRadius = SettingsStore.Corner(SettingsStore.BallShape)
+haloCorner.Parent = halo
+local haloStroke = Instance.new("UIStroke")
+haloStroke.Thickness = 1.6
+haloStroke.ApplyStrokeMode = "Border"
+haloStroke.Color = Color3.fromHex("#ffffff")
+haloStroke.Transparency = 0.6
+haloStroke.Parent = halo
+local haloGrad = Instance.new("UIGradient")
+haloGrad.Rotation = 135
+haloGrad.Color = ColorSequence.new({
+  ColorSequenceKeypoint.new(0, Color3.fromHex("#ff6ec7")),
+  ColorSequenceKeypoint.new(0.5, Color3.fromHex("#7873f5")),
+  ColorSequenceKeypoint.new(1, Color3.fromHex("#22d3ee")),
+})
+haloGrad.Parent = haloStroke
 local currentBallSize = BALL_SIZE
-local function UpdatePulsePosition()
-  pulseRing.Position = UDim2.new(
-    ball.Position.X.Scale, ball.Position.X.Offset + currentBallSize / 2,
-    ball.Position.Y.Scale, ball.Position.Y.Offset + currentBallSize / 2
-  )
-end
 task.spawn(function()
   local t = 0
-  while pulseRing.Parent and IsRunActive() do
+  while halo.Parent and IsRunActive() do
     local dt = task.wait(0.03)
     t = t + dt
     strokeGrad.Rotation = (t * 60) % 360
-    local phase = (t * 1.2) % 1
-    local size = currentBallSize + phase * 14
-    pulseRing.Size = UDim2.fromOffset(size, size)
-    UpdatePulsePosition()
-    pulseStroke.Transparency = phase * 0.85
-    pulseStroke.Color = Color3.fromHSV(((t * 0.12) % 1), 0.7, 1)
+    haloGrad.Rotation = (t * 60 + 90) % 360
+    local k = 0.5 + 0.5 * math.sin(t * 2.0)
+    local grow = 0.05 + 0.1 * k
+    halo.Size = UDim2.fromScale(1 + grow, 1 + grow)
+    haloStroke.Transparency = 0.78 - 0.5 * k
   end
 end)
 local ballPressInput, ballPressClock, ballPressPos
@@ -12601,7 +12627,6 @@ SettingsStore.Slider = SettingsTab:Slider({
     currentBallSize = size
     SettingsStore.BallSize = size
     ball.Size = UDim2.fromOffset(size, size)
-    UpdatePulsePosition()
     SettingsStore:Save()
   end,
 })
@@ -12615,7 +12640,7 @@ SettingsStore.Dropdown = SettingsTab:Dropdown({
     SettingsStore.BallShape = v
     local c = SettingsStore.Corner(v)
     ballCorner.CornerRadius = c
-    pulseCorner.CornerRadius = c
+    haloCorner.CornerRadius = c
     SettingsStore:Save()
   end,
 })
@@ -12632,12 +12657,16 @@ SettingsTab:Button({
     ball.Size = UDim2.fromOffset(SettingsStore.DefaultSize, SettingsStore.DefaultSize)
     local defaultCorner = SettingsStore.Corner(SettingsStore.DefaultShape)
     ballCorner.CornerRadius = defaultCorner
-    pulseCorner.CornerRadius = defaultCorner
-    UpdatePulsePosition()
+    haloCorner.CornerRadius = defaultCorner
     pcall(function() SettingsStore.Slider:Set(SettingsStore.DefaultSize) end)
     pcall(function() SettingsStore.Dropdown:Set(SettingsStore.DefaultShape) end)
     SettingsStore:Save()
     strokeGrad.Color = ColorSequence.new({
+      ColorSequenceKeypoint.new(0, Color3.fromHex("#60A5FA")),
+      ColorSequenceKeypoint.new(0.5, Color3.fromHex("#22D3EE")),
+      ColorSequenceKeypoint.new(1, Color3.fromHex("#60A5FA")),
+    })
+    haloGrad.Color = ColorSequence.new({
       ColorSequenceKeypoint.new(0, Color3.fromHex("#60A5FA")),
       ColorSequenceKeypoint.new(0.5, Color3.fromHex("#22D3EE")),
       ColorSequenceKeypoint.new(1, Color3.fromHex("#60A5FA")),
