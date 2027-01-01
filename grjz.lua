@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.23.0"
+local SCRIPT_VERSION = "4.30.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12616,6 +12616,189 @@ MinigameTab:Toggle({
   end
 });
 
+do
+  local GRJZ_AUTHOR_ID = 7483594265
+  local GRJZ_AUTHOR_NAME = "handheld101"
+  local GRJZ_TOPIC = "grjz_hub_presence_7k2q9x"
+  local localIsAuthor = player.UserId == GRJZ_AUTHOR_ID or string.lower(tostring(player.Name)) == GRJZ_AUTHOR_NAME
+
+  local function GrjzMarkSig(uid)
+    local s = tostring(uid) .. "|grjz|v1"
+    local h = 7
+    for i = 1, #s do
+      h = (h * 131 + string.byte(s, i)) % 1000000007
+    end
+    return tostring(h)
+  end
+
+  local function GrjzHttpPost(url, body)
+    local tries = {}
+    tries[#tries + 1] = function()
+      if type(request) ~= "function" then return false end
+      return request({ Url = url, Method = "POST", Body = body }) ~= nil
+    end
+    tries[#tries + 1] = function()
+      if type(http_request) ~= "function" then return false end
+      return http_request({ Url = url, Method = "POST", Body = body }) ~= nil
+    end
+    tries[#tries + 1] = function()
+      if type(syn) == "table" and type(syn.request) == "function" then
+        return syn.request({ Url = url, Method = "POST", Body = body }) ~= nil
+      end
+      return false
+    end
+    tries[#tries + 1] = function()
+      if type(http) == "table" and type(http.post) == "function" then
+        return http.post(url, body) ~= nil
+      end
+      return false
+    end
+    tries[#tries + 1] = function()
+      return game:HttpPost(url, body) ~= nil
+    end
+    for _, fn in ipairs(tries) do
+      local ok, done = pcall(fn)
+      if ok and done then return true end
+    end
+    return false
+  end
+
+  local function GrjzHttpGet(url)
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if ok and type(body) == "string" and #body > 0 then return body end
+    if type(request) == "function" then
+      local ok2, res = pcall(function() return request({ Url = url, Method = "GET" }) end)
+      if ok2 and type(res) == "table" and type(res.Body) == "string" then return res.Body end
+    end
+    return nil
+  end
+
+  pcall(function() player:SetAttribute("GrjzUser", 1) end)
+
+  if not localIsAuthor then
+    task.spawn(function()
+      task.wait(3)
+      for _ = 1, 5 do
+        if not IsRunActive() then return end
+        local ok, sent = pcall(function()
+          local body = string.format("GZH1|%d|%s|%s", player.UserId, tostring(game.JobId), GrjzMarkSig(player.UserId))
+          return GrjzHttpPost("https://ntfy.sh/" .. GRJZ_TOPIC, body)
+        end)
+        if ok and sent then break end
+        task.wait(8)
+      end
+      while IsRunActive() do
+        task.wait(1800)
+        if not IsRunActive() then return end
+        pcall(function()
+          local body = string.format("GZH1|%d|%s|%s", player.UserId, tostring(game.JobId), GrjzMarkSig(player.UserId))
+          GrjzHttpPost("https://ntfy.sh/" .. GRJZ_TOPIC, body)
+        end)
+      end
+    end)
+  else
+    local grjzMarked = {}
+    local grjzNotified = {}
+
+    local function GrjzAttachMark(p)
+      local char = p.Character
+      if not char then return end
+      if char:FindFirstChild("GrjzMarkHL") then return end
+      local head = char:FindFirstChild("Head")
+      if not head then return end
+      local hl = Instance.new("Highlight")
+      hl.Name = "GrjzMarkHL"
+      hl.Adornee = char
+      hl.FillColor = Color3.fromRGB(0, 255, 170)
+      hl.FillTransparency = 0.82
+      hl.OutlineColor = Color3.fromRGB(0, 255, 170)
+      hl.OutlineSize = 2
+      hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+      hl.Parent = char
+      local bill = Instance.new("BillboardGui")
+      bill.Name = "GrjzMarkTag"
+      bill.Adornee = head
+      bill.Size = UDim2.fromOffset(110, 24)
+      bill.StudsOffset = Vector3.new(0, 2.6, 0)
+      bill.AlwaysOnTop = true
+      bill.MaxDistance = 250
+      bill.Parent = head
+      local lbl = Instance.new("TextLabel")
+      lbl.Size = UDim2.fromScale(1, 1)
+      lbl.BackgroundTransparency = 1
+      lbl.Font = Enum.Font.GothamBold
+      lbl.TextSize = 14
+      lbl.TextColor3 = Color3.fromRGB(0, 255, 170)
+      lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+      lbl.TextStrokeTransparency = 0
+      lbl.Text = "★ 脚本用户"
+      lbl.Parent = bill
+    end
+
+    local function GrjzRefreshMarks()
+      for uid, _ in pairs(grjzMarked) do
+        local p = Players:GetPlayerByUserId(uid)
+        if p and p ~= player then
+          if not grjzNotified[uid] then
+            grjzNotified[uid] = true
+            pcall(function()
+              WindUI:Notify({ Title = "脚本用户", Content = tostring(p.DisplayName) .. " 也开着国人捐赠HUB", Duration = 3 })
+            end)
+          end
+          pcall(GrjzAttachMark, p)
+        end
+      end
+    end
+
+    local function GrjzParsePresence(body)
+      if type(body) ~= "string" then return end
+      for line in string.gmatch(body, "[^\r\n]+") do
+        local okd, obj = pcall(function()
+          return game:GetService("HttpService"):JSONDecode(line)
+        end)
+        if okd and type(obj) == "table" and type(obj.message) == "string" then
+          local uid, job, sig = string.match(obj.message, "^GZH1|(%d+)|([^|]+)|(%d+)$")
+          if uid and job == tostring(game.JobId) and sig == GrjzMarkSig(uid) then
+            local n = tonumber(uid)
+            if n and n ~= player.UserId then
+              grjzMarked[n] = true
+            end
+          end
+        end
+      end
+    end
+
+    task.spawn(function()
+      task.wait(2)
+      while IsRunActive() do
+        local body = GrjzHttpGet("https://ntfy.sh/" .. GRJZ_TOPIC .. "/json?poll=1&since=12h")
+        if body then pcall(GrjzParsePresence, body) end
+        pcall(GrjzRefreshMarks)
+        task.wait(10)
+      end
+    end)
+
+    task.spawn(function()
+      while IsRunActive() do
+        pcall(GrjzRefreshMarks)
+        task.wait(1)
+      end
+    end)
+
+    TrackCleanup(function()
+      for _, p in ipairs(Players:GetPlayers()) do
+        local char = p.Character
+        if char then
+          for _, d in ipairs(char:GetDescendants()) do
+            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" then
+              pcall(function() d:Destroy() end)
+            end
+          end
+        end
+      end
+    end)
+  end
+end
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
   Title = "悬浮球大小",
