@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.11.4"
+local SCRIPT_VERSION = "4.12.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10796,6 +10796,7 @@ end
         local localScore = -INF
         local bestRootScore = -INF
         local secondRootScore = -INF
+        local rootScored = {}
         for i = 1, #rootMoves do
           allowFrame()
           local c = rootMoves[i]
@@ -10829,13 +10830,21 @@ end
             localScore = score
             localBest = c
           end
+          rootScored[#rootScored + 1] = { c = c, s = score }
           if score > alpha then alpha = score end
         end
         if aborted then
           if d == 6 then hard = true end
           break
         end
-        if localBest then bestMove = localBest end
+        if localBest then
+          local near = {}
+          for i = 1, #rootScored do
+            if localScore - rootScored[i].s <= 12 then near[#near + 1] = rootScored[i].c end
+          end
+          if #near > 0 then localBest = near[math.random(1, #near)] end
+          bestMove = localBest
+        end
         if d == 6 and secondRootScore > -INF and (bestRootScore - secondRootScore) < 80 then
           hard = true
         end
