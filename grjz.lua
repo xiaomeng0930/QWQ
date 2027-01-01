@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.11.1"
+local SCRIPT_VERSION = "4.11.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2730,6 +2730,7 @@ local function PianoAssistRestoreUI()
         if rec.img ~= nil then d.ImageTransparency = rec.img end
         if rec.stroke ~= nil then d.Transparency = rec.stroke end
         if rec.visible ~= nil then d.Visible = rec.visible end
+        if rec.active ~= nil then d.Active = rec.active end
       end)
     end
   end
@@ -2777,10 +2778,17 @@ local function PianoAssistApply(gui, exitBtn)
       elseif keep[d] then
         if not pianoAssistStyled[d] then
           local isImg = d:IsA("ImageLabel") or d:IsA("ImageButton")
-          pianoAssistStyled[d] = { bg = d.BackgroundTransparency, visible = d.Visible, img = isImg and d.ImageTransparency or nil }
+          local isBtn = d:IsA("GuiButton")
+          pianoAssistStyled[d] = {
+            bg = d.BackgroundTransparency,
+            visible = d.Visible,
+            img = isImg and d.ImageTransparency or nil,
+            active = (not isBtn) and d.Active or nil,
+          }
         end
         pcall(function()
           d.BackgroundTransparency = 1
+          if not d:IsA("GuiButton") then d.Active = false end
           if d:IsA("ImageLabel") or d:IsA("ImageButton") then d.ImageTransparency = 1 end
           for _, c in ipairs(d:GetChildren()) do
             if c:IsA("UIStroke") then
