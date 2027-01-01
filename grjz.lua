@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.34.0"
+local SCRIPT_VERSION = "4.34.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10357,7 +10357,7 @@ do
   end
 
   PointsTab:Toggle({
-    Title = "咖啡厅咖啡厅自动服务顾客（测试）（测试）",
+    Title = "咖啡厅自动服务顾客（测试）",
     Default = false,
     Callback = function(state)
       CafeStop()
