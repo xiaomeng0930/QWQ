@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.35.0"
+local SCRIPT_VERSION = "4.36.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2080,22 +2080,40 @@ local function ServerHop(mode)
       if type(list) ~= "table" then error("服务器列表格式异常") end
       local current = string.lower(tostring(game.JobId or ""))
       if mode == "ping" then
+        local httpSvc = game:GetService("HttpService")
         local bestPing, bestId = nil, nil
-        for _, s in ipairs(list) do
-          if type(s) == "table" then
-            local id = tostring(s.id or "")
-            local playing = tonumber(s.playing) or 0
-            local maxPlayers = tonumber(s.maxPlayers) or tonumber(s.capacity) or 0
-            local ping = tonumber(s.ping)
-            local joinable = id ~= "" and string.lower(id) ~= current and (maxPlayers <= 0 or playing < maxPlayers)
-            if joinable and ping and ping > 0 and (not bestPing or ping < bestPing) then
-              bestPing, bestId = ping, id
+        local cursor = nil
+        for page = 1, 3 do
+          local u = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
+          if cursor then
+            u = u .. "&cursor=" .. httpSvc:UrlEncode(cursor)
+          end
+          local okp, rawPage = pcall(function() return game:HttpGet(u) end)
+          if not okp then break end
+          local okd, dPage = pcall(function() return httpSvc:JSONDecode(rawPage) end)
+          if not okd or type(dPage) ~= "table" or type(dPage.data) ~= "table" then break end
+          for _, s in ipairs(dPage.data) do
+            if type(s) == "table" then
+              local id = tostring(s.id or "")
+              local playing = tonumber(s.playing) or 0
+              local maxPlayers = tonumber(s.maxPlayers) or tonumber(s.capacity) or 0
+              local ping = tonumber(s.ping)
+              local joinable = id ~= "" and string.lower(id) ~= current and (maxPlayers <= 0 or playing < maxPlayers)
+              if joinable and ping and ping > 0 and (not bestPing or ping < bestPing) then
+                bestPing, bestId = ping, id
+              end
             end
           end
+          cursor = dPage.nextPageCursor
+          if not cursor or cursor == "" then break end
         end
         if not bestId then
           WindUI:Notify({ Title = "传送服务器", Content = "列表里没有延迟数据，改为匹配进入…", Duration = 3 })
           teleportService:Teleport(game.PlaceId, player)
+          return
+        end
+        if string.lower(bestId) == current then
+          WindUI:Notify({ Title = "传送服务器", Content = "你已经在当前服务器里了", Duration = 3 })
           return
         end
         WindUI:Notify({ Title = "传送服务器", Content = "正在前往延迟低的服务器（约" .. tostring(math.floor(bestPing + 0.5)) .. "ms）…", Duration = 3 })
@@ -2124,6 +2142,10 @@ local function ServerHop(mode)
       end
       if mode == "low" and bestPositive then best, bestCount = bestPositive, bestPositiveCount end
       if not best then error("没有找到可进入的" .. label .. "服务器") end
+      if string.lower(tostring(best.id)) == current then
+        WindUI:Notify({ Title = "传送服务器", Content = "你已经在当前服务器里了", Duration = 3 })
+        return
+      end
       WindUI:Notify({ Title = "传送服务器", Content = "正在前往" .. label .. "服务器（" .. tostring(bestCount) .. " 人）…", Duration = 3 })
       teleportService:TeleportToPlaceInstance(game.PlaceId, best.id, player)
     end)
