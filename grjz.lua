@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.30.0"
+local SCRIPT_VERSION = "4.31.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10327,8 +10327,8 @@ do
     return "done"
   end
 
-  local function CafeLoop(gen)
-    local lastWarn = -10
+  local function CafeLoop(gen, startWarn)
+    local lastWarn = startWarn or -10
     while CafeIsActive(gen) do
       local ok, why = pcall(CafeStep, gen)
       if not ok then task.wait(1) end
@@ -10369,8 +10369,13 @@ do
       cafeAutoEnabled = true
       cafeAutoGen = cafeAutoGen + 1
       local gen = cafeAutoGen
-      task.spawn(function() CafeLoop(gen) end)
-      WindUI:Notify({ Title = "自动咖啡厅", Content = "已开启", Duration = 2 })
+      local onShift = CafeShiftOn()
+      task.spawn(function() CafeLoop(gen, os.clock()) end)
+      if onShift then
+        WindUI:Notify({ Title = "自动咖啡厅", Content = "已开启", Duration = 2 })
+      else
+        WindUI:Notify({ Title = "自动咖啡厅", Content = "先去咖啡厅打卡当班", Duration = 2 })
+      end
     end
   })
 end
