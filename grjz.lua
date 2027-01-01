@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.32.0"
+local SCRIPT_VERSION = "4.33.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10358,7 +10358,7 @@ do
 
   PointsTab:Toggle({
     Title = "自动服务顾客",
-    Desc = "当班时自动买货并交付，不用手动操作",
+    Desc = "在咖啡厅打卡当班时，自动买咖啡/甜甜圈并交付给顾客",
     Default = false,
     Callback = function(state)
       CafeStop()
