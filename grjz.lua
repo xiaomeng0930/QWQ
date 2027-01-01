@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.10.9"
+local SCRIPT_VERSION = "4.11.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10697,7 +10697,7 @@ end
           if #wins >= 2 then return c.x, c.y, "double" end
         end
       end
-      local vcfMove, vcfAborted = findVCF(b, me, 10, t0 + 0.34, nowFn, allowFrame)
+      local vcfMove, vcfAborted = findVCF(b, me, 10, t0 + ((me == 2) and 0.42 or 0.34), nowFn, allowFrame)
       if vcfMove then return vcfMove.x, vcfMove.y, "vcf" end
       local hardHint = vcfAborted == true
       local oppDouble = nil
@@ -10719,7 +10719,7 @@ end
       end
       local rootMoves = {}
       for i = 1, math.min(#cells, 14) do rootMoves[#rootMoves + 1] = cells[i] end
-      local deadline = t0 + (keepComputeBudget and 1.2 or 0.9)
+      local deadline = t0 + (keepComputeBudget and ((me == 2) and 1.5 or 1.2) or 0.9)
       local aborted = false
       local hard = hardHint
       local nodes = 0
