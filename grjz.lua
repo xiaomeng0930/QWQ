@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.20.0"
+local SCRIPT_VERSION = "4.21.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2953,22 +2953,22 @@ do
   end
 
   local function CafeStep(gen)
-    if not CafeIsActive(gen) then return end
+    if not CafeIsActive(gen) then return "off" end
     CafePrepPrompts()
     local cafe = CafeGetCafe()
-    if not cafe then return end
-    if not CafeShiftOn() then return end
+    if not cafe then return "nocafe" end
+    if not CafeShiftOn() then return "noshift" end
     local cust = CafePickCustomer()
-    if not cust then return end
+    if not cust then return "wait" end
     local product = CafeProductOf(cust)
     local tool = CafePickTool(product)
     if not tool then
-      if not CafeBuy(product, gen) then return end
+      if not CafeBuy(product, gen) then return "wait" end
       tool = CafePickTool(product)
-      if not tool then return end
+      if not tool then return "wait" end
     end
-    if not CafeEquip(tool) then return end
-    if not CafeIsActive(gen) then return end
+    if not CafeEquip(tool) then return "wait" end
+    if not CafeIsActive(gen) then return "off" end
     local ok = CafeDeliver(cust, tool, gen)
     if ok then
       cafeServed[cust] = true
@@ -2976,12 +2976,20 @@ do
     else
       task.wait(0.6)
     end
+    return "done"
   end
 
   local function CafeLoop(gen)
+    local lastWarn = -10
     while CafeIsActive(gen) do
-      local ok = pcall(CafeStep, gen)
+      local ok, why = pcall(CafeStep, gen)
       if not ok then task.wait(1) end
+      if ok and (why == "nocafe" or why == "noshift") then
+        if os.clock() - lastWarn >= 10 then
+          lastWarn = os.clock()
+          WindUI:Notify({ Title = "自动咖啡厅", Content = "先去咖啡厅打卡当班", Duration = 2 })
+        end
+      end
       task.wait(0.25)
     end
   end
