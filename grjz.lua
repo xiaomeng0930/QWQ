@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.34.1"
+local SCRIPT_VERSION = "4.35.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2070,7 +2070,7 @@ local function ServerHop(mode)
         teleportService:Teleport(game.PlaceId, player)
         return
       end
-      local label = mode == "high" and "最多" or "最少"
+      local label = mode == "high" and "最多" or (mode == "low" and "最少" or "延迟低")
       WindUI:Notify({ Title = "传送服务器", Content = "正在查找" .. label .. "的服务器…", Duration = 2 })
       local order = mode == "high" and "Desc" or "Asc"
       local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=" .. order .. "&limit=100"
@@ -2079,6 +2079,29 @@ local function ServerHop(mode)
       local list = type(data) == "table" and data.data or nil
       if type(list) ~= "table" then error("服务器列表格式异常") end
       local current = string.lower(tostring(game.JobId or ""))
+      if mode == "ping" then
+        local bestPing, bestId = nil, nil
+        for _, s in ipairs(list) do
+          if type(s) == "table" then
+            local id = tostring(s.id or "")
+            local playing = tonumber(s.playing) or 0
+            local maxPlayers = tonumber(s.maxPlayers) or tonumber(s.capacity) or 0
+            local ping = tonumber(s.ping)
+            local joinable = id ~= "" and string.lower(id) ~= current and (maxPlayers <= 0 or playing < maxPlayers)
+            if joinable and ping and ping > 0 and (not bestPing or ping < bestPing) then
+              bestPing, bestId = ping, id
+            end
+          end
+        end
+        if not bestId then
+          WindUI:Notify({ Title = "传送服务器", Content = "列表里没有延迟数据，改为匹配进入…", Duration = 3 })
+          teleportService:Teleport(game.PlaceId, player)
+          return
+        end
+        WindUI:Notify({ Title = "传送服务器", Content = "正在前往延迟低的服务器（约" .. tostring(math.floor(bestPing + 0.5)) .. "ms）…", Duration = 3 })
+        teleportService:TeleportToPlaceInstance(game.PlaceId, bestId, player)
+        return
+      end
       local best, bestCount = nil, nil
       local bestPositive, bestPositiveCount = nil, nil
       for _, s in ipairs(list) do
@@ -2112,7 +2135,7 @@ local function ServerHop(mode)
 end
 MainTab:Button({ Title = "传送到人最多的服务器", Callback = function() ServerHop("high") end })
 MainTab:Button({ Title = "传送到人最少的服务器", Callback = function() ServerHop("low") end })
-MainTab:Button({ Title = "传送到新服务器", Callback = function() ServerHop("new") end })
+MainTab:Button({ Title = "传送到延迟低的服务器", Callback = function() ServerHop("ping") end })
 task.spawn(function()
   local jobFrame = nil
   for _ = 1, 100 do
