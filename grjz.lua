@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.21.0"
+local SCRIPT_VERSION = "4.22.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2523,509 +2523,6 @@ PlayerTab:Toggle({
     WindUI:Notify({ Title = "踏空行走", Content = state and "已开启" or "已关闭", Duration = 2 })
   end
 })
-do
-  local cafeAutoEnabled = false
-  local cafeAutoGen = 0
-  local cafeServed = setmetatable({}, { __mode = "k" })
-  local cafePromptOrig = setmetatable({}, { __mode = "k" })
-  local cafeMethod = nil
-  local cafeCamHold = nil
-
-  local function CafeIsActive(gen)
-    return cafeAutoEnabled and gen == cafeAutoGen
-  end
-
-  local function CafeGetCafe()
-    local ea = Workspace:FindFirstChild("EntertainmentArea")
-    return ea and ea:FindFirstChild("Small Cafe")
-  end
-
-  local function CafeGetHRP()
-    local c = player.Character
-    if not c then return nil end
-    local h = c:FindFirstChild("HumanoidRootPart")
-    if h and h:IsA("BasePart") then return h end
-    return nil
-  end
-
-  local function CafeGetHum()
-    local c = player.Character
-    if not c then return nil end
-    local h = c:FindFirstChildOfClass("Humanoid")
-    if h and h.Health > 0 then return h end
-    return nil
-  end
-
-  local function CafeFlatDist(a, b)
-    local dx = a.X - b.X
-    local dz = a.Z - b.Z
-    return math.sqrt(dx * dx + dz * dz)
-  end
-
-  local function CafeProductOf(cust)
-    local p = cust:GetAttribute("CafeProduct")
-    if p == "Donut" then return "Donut" end
-    if p == "Coffee" then return "Coffee" end
-    local ok, txt = pcall(function()
-      local head = cust:FindFirstChild("Head")
-      local bill = head and head:FindFirstChild("CustomerOrderBillboard", true)
-      local lbl = bill and bill:FindFirstChild("OrderText", true)
-      return lbl and lbl.Text or ""
-    end)
-    if ok and type(txt) == "string" then
-      if string.find(txt, "甜甜圈", 1, true) or string.find(string.lower(txt), "donut") then
-        return "Donut"
-      end
-    end
-    return "Coffee"
-  end
-
-  local function CafePromptOn(cust)
-    local p = cust:FindFirstChild("CustomerOrderPrompt", true)
-    if not p then return false end
-    local ok, v = pcall(function() return p.Enabled end)
-    return ok and v == true
-  end
-
-  local function CafePickCustomer()
-    local cafe = CafeGetCafe()
-    if not cafe then return nil end
-    local folder = cafe:FindFirstChild("Customers")
-    if not folder then return nil end
-    for _, c in ipairs(folder:GetChildren()) do
-      if c:IsA("Model") and c:GetAttribute("CafeCustomer") == true
-        and c:GetAttribute("CafeWorkerUserId") == player.UserId
-        and not cafeServed[c] and CafePromptOn(c) then
-        return c
-      end
-    end
-    return nil
-  end
-
-  local function CafeShiftOn()
-    local cafe = CafeGetCafe()
-    if not cafe then return false end
-    local show = cafe:FindFirstChild("ShowPart")
-    if show then
-      if show:GetAttribute("WorkerUserId") == player.UserId
-        or show:GetAttribute("Worker1UserId") == player.UserId
-        or show:GetAttribute("Worker2UserId") == player.UserId then
-        return true
-      end
-    end
-    for _, reg in ipairs(cafe:GetChildren()) do
-      if string.find(reg.Name, "CashRegister", 1, true) then
-        local ok, wid = pcall(function() return reg:GetAttribute("WorkerUserId") end)
-        if ok and wid == player.UserId then return true end
-      end
-    end
-    return false
-  end
-
-  local function CafeAllTools()
-    local out = {}
-    local char = player.Character
-    if char then
-      for _, t in ipairs(char:GetChildren()) do
-        if t:IsA("Tool") then out[#out + 1] = t end
-      end
-    end
-    local bp = player:FindFirstChildOfClass("Backpack")
-    if bp then
-      for _, t in ipairs(bp:GetChildren()) do
-        if t:IsA("Tool") then out[#out + 1] = t end
-      end
-    end
-    return out
-  end
-
-  local function CafeUsesOf(t)
-    local n = tonumber(t:GetAttribute("CoffeeUsesRemaining"))
-    if n == nil then n = tonumber(t:GetAttribute("UsesRemaining")) end
-    return n
-  end
-
-  local function CafePickTool(product)
-    for _, t in ipairs(CafeAllTools()) do
-      local ap = t:GetAttribute("CafeProduct")
-      local isFood = t:GetAttribute("CoffeeItem") == true or ap ~= nil
-      local low = string.lower(t.Name)
-      local nameMatch
-      if product == "Donut" then
-        nameMatch = string.find(t.Name, "甜甜圈", 1, true) ~= nil or string.find(low, "donut") ~= nil
-      else
-        nameMatch = string.find(t.Name, "咖啡", 1, true) ~= nil or string.find(low, "coffee") ~= nil
-      end
-      if ap == nil then
-        isFood = isFood or nameMatch
-      end
-      local match = (ap == product) or (ap == nil and nameMatch)
-      if isFood and match and t:GetAttribute("Consumed") ~= true then
-        local n = CafeUsesOf(t)
-        if n == nil or n > 0 then return t end
-      end
-    end
-    return nil
-  end
-
-  local function CafeApplyPrompt(p)
-    if not p or not p:IsA("ProximityPrompt") then return end
-    if cafePromptOrig[p] == nil then
-      local okh, h = pcall(function() return p.HoldDuration end)
-      if okh then cafePromptOrig[p] = h end
-    end
-    pcall(function() p.HoldDuration = 0 end)
-  end
-
-  local function CafePrepPrompts()
-    local cafe = CafeGetCafe()
-    if not cafe then return end
-    CafeApplyPrompt(cafe:FindFirstChild("CafeIngredientPrompt", true))
-    CafeApplyPrompt(cafe:FindFirstChild("CafeDonutPrompt", true))
-    local folder = cafe:FindFirstChild("Customers")
-    if folder then
-      for _, c in ipairs(folder:GetChildren()) do
-        if c:IsA("Model") then
-          CafeApplyPrompt(c:FindFirstChild("CustomerOrderPrompt", true))
-        end
-      end
-    end
-  end
-
-  local function CafeRestorePrompts()
-    for p, h in pairs(cafePromptOrig) do
-      pcall(function()
-        if p and p.Parent and h ~= nil then p.HoldDuration = h end
-      end)
-    end
-    cafePromptOrig = setmetatable({}, { __mode = "k" })
-  end
-
-  local function CafeAimStart(part)
-    local cam = Workspace.CurrentCamera
-    if not (cam and part and part:IsA("BasePart")) then return end
-    if cafeCamHold == nil then
-      cafeCamHold = { cam = cam, oldType = cam.CameraType }
-    end
-    pcall(function()
-      cam.CameraType = Enum.CameraType.Scriptable
-      local pos = cam.CFrame.Position
-      if (pos - part.Position).Magnitude < 1 then
-        pos = pos + Vector3.new(0, 3, 0)
-      end
-      cam.CFrame = CFrame.lookAt(pos, part.Position)
-    end)
-  end
-
-  local function CafeAimStop()
-    if not cafeCamHold then return end
-    local c = cafeCamHold
-    cafeCamHold = nil
-    pcall(function()
-      if c.cam then c.cam.CameraType = c.oldType end
-    end)
-  end
-
-  local cafeHoldChecked, cafeHoldOk = false, false
-  local function CafeCanHold()
-    if cafeHoldChecked then return cafeHoldOk end
-    cafeHoldChecked = true
-    local ok, res = pcall(function()
-      local p = Instance.new("ProximityPrompt")
-      return type(p.InputHoldBegin) == "function" and type(p.InputHoldEnd) == "function"
-    end)
-    cafeHoldOk = ok and res == true
-    return cafeHoldOk
-  end
-
-  local function CafeCanFire()
-    return type(fireproximityprompt) == "function"
-  end
-
-  local function CafeCanKey()
-    local ok, v = pcall(function() return game:GetService("VirtualInputManager") end)
-    return ok and v ~= nil
-  end
-
-  local function CafeRawTrigger(prompt, m)
-    if m == "fire" then
-      if not CafeCanFire() then return false end
-      local ok = pcall(fireproximityprompt, prompt)
-      return ok
-    elseif m == "hold" then
-      if not CafeCanHold() then return false end
-      local ok = pcall(function()
-        prompt:InputHoldBegin()
-        task.wait(0.12)
-        prompt:InputHoldEnd()
-      end)
-      return ok
-    elseif m == "key" then
-      if not CafeCanKey() then return false end
-      local ok = pcall(function()
-        local vim = game:GetService("VirtualInputManager")
-        vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-        task.wait(0.18)
-        vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-      end)
-      return ok
-    end
-    return false
-  end
-
-  local function CafeDoPrompt(prompt, verify, gen)
-    if not prompt then return false end
-    local pen = true
-    pcall(function() pen = prompt.Enabled end)
-    if pen == false then return false end
-    local order = {}
-    if cafeMethod then order[#order + 1] = cafeMethod end
-    for _, m in ipairs({"fire", "hold", "key"}) do
-      if m ~= cafeMethod then order[#order + 1] = m end
-    end
-    local part = prompt.Parent
-    for _, m in ipairs(order) do
-      if not CafeIsActive(gen) then return false end
-      CafeAimStart(part)
-      local sent = CafeRawTrigger(prompt, m)
-      if sent then
-        local t0 = os.clock()
-        local passed = false
-        while os.clock() - t0 < 1.1 do
-          if verify() then passed = true break end
-          task.wait(0.05)
-        end
-        if not passed and verify() then passed = true end
-        if passed then
-          cafeMethod = m
-          CafeAimStop()
-          return true
-        end
-      end
-    end
-    CafeAimStop()
-    return false
-  end
-
-  local function CafeWalkTo(part, stopDist, timeout, gen)
-    local hrp = CafeGetHRP()
-    local hum = CafeGetHum()
-    if not (hrp and hum and part and part:IsA("BasePart")) then return false end
-    stopDist = stopDist or 5
-    timeout = timeout or 10
-    if CafeFlatDist(hrp.Position, part.Position) <= stopDist then return true end
-    local goal = Vector3.new(part.Position.X, hrp.Position.Y, part.Position.Z)
-    local waypoints = nil
-    local ok, path = pcall(function()
-      local pf = game:GetService("PathfindingService")
-      local p = pf:CreatePath({
-        AgentRadius = 2,
-        AgentHeight = 5,
-        AgentCanJump = true,
-        AgentMaxSlope = 45,
-        WaypointSpacing = 4,
-      })
-      p:ComputeAsync(hrp.Position, goal)
-      return p
-    end)
-    if ok and path and path.Status == Enum.PathStatus.Success then
-      local ok2, wps = pcall(function() return path:GetWaypoints() end)
-      if ok2 and wps and #wps > 0 then waypoints = wps end
-    end
-    local t0 = os.clock()
-    local lastCheck = os.clock()
-    local lastPos = hrp.Position
-    local function stuck()
-      local now = os.clock()
-      if now - lastCheck > 1.0 then
-        local moved = (hrp.Position - lastPos).Magnitude
-        lastCheck = now
-        lastPos = hrp.Position
-        if moved < 0.35 then return true end
-      end
-      return false
-    end
-    if waypoints then
-      for i, wp in ipairs(waypoints) do
-        if i == 1 then continue end
-        if not CafeIsActive(gen) then break end
-        if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
-        if os.clock() - t0 > timeout then break end
-        pcall(function() hum:MoveTo(wp.Position) end)
-        if wp.Action == Enum.PathWaypointAction.Jump then
-          pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-        end
-        local tw = os.clock()
-        while os.clock() - tw < 3.0 and os.clock() - t0 < timeout do
-          if not CafeIsActive(gen) then break end
-          if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
-          if CafeFlatDist(hrp.Position, wp.Position) < 1.6 then break end
-          if stuck() then break end
-          task.wait(0.1)
-        end
-      end
-    else
-      pcall(function() hum:MoveTo(goal) end)
-      while os.clock() - t0 < timeout do
-        if not CafeIsActive(gen) then break end
-        if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
-        if stuck() then break end
-        task.wait(0.1)
-      end
-    end
-    local h2 = CafeGetHRP()
-    if h2 then pcall(function() hum:MoveTo(h2.Position) end) end
-    return h2 ~= nil and CafeFlatDist(h2.Position, part.Position) <= stopDist + 2.5
-  end
-
-  local function CafeBuy(product, gen)
-    CafePrepPrompts()
-    local cafe = CafeGetCafe()
-    if not cafe then return false end
-    local prompt
-    if product == "Donut" then
-      prompt = cafe:FindFirstChild("CafeDonutPrompt", true)
-    else
-      prompt = cafe:FindFirstChild("CafeIngredientPrompt", true)
-    end
-    if not prompt then return false end
-    local part = prompt.Parent
-    if part and part:IsA("BasePart") then
-      CafeWalkTo(part, 5, 10, gen)
-      task.wait(0.1)
-    end
-    local before = CafeAllTools()
-    local beforeSet = {}
-    for _, t in ipairs(before) do beforeSet[t] = true end
-    return CafeDoPrompt(prompt, function()
-      for _, t in ipairs(CafeAllTools()) do
-        if not beforeSet[t] then return true end
-      end
-      return false
-    end, gen)
-  end
-
-  local function CafeEquip(tool)
-    local char = player.Character
-    if not char then return false end
-    if tool.Parent == char then return true end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum then
-      pcall(function() hum:EquipTool(tool) end)
-      task.wait(0.12)
-    end
-    if tool.Parent ~= char then
-      pcall(function() tool.Parent = char end)
-      task.wait(0.08)
-    end
-    return tool.Parent == char
-  end
-
-  local function CafeDeliver(cust, tool, gen)
-    if not cust or not cust.Parent then return false end
-    CafePrepPrompts()
-    local prompt = cust:FindFirstChild("CustomerOrderPrompt", true)
-    if not prompt then return false end
-    local target = cust:FindFirstChild("HumanoidRootPart")
-    if target and target:IsA("BasePart") then
-      CafeWalkTo(target, 5, 10, gen)
-      task.wait(0.1)
-    end
-    if not cust.Parent then return false end
-    prompt = cust:FindFirstChild("CustomerOrderPrompt", true)
-    if not prompt then return false end
-    local oldOrder = cust:GetAttribute("OrderId")
-    local oldUses = tool and CafeUsesOf(tool)
-    return CafeDoPrompt(prompt, function()
-      if cust.Parent == nil then return true end
-      local o = cust:GetAttribute("OrderId")
-      if oldOrder ~= nil and o ~= nil and o ~= oldOrder then return true end
-      if tool then
-        local nu = CafeUsesOf(tool)
-        if oldUses ~= nil and nu ~= nil and nu ~= oldUses then return true end
-        if tool:GetAttribute("Consumed") == true then return true end
-      end
-      local pen = true
-      pcall(function() pen = prompt.Enabled end)
-      if pen == false then return true end
-      return false
-    end, gen)
-  end
-
-  local function CafeStep(gen)
-    if not CafeIsActive(gen) then return "off" end
-    CafePrepPrompts()
-    local cafe = CafeGetCafe()
-    if not cafe then return "nocafe" end
-    if not CafeShiftOn() then return "noshift" end
-    local cust = CafePickCustomer()
-    if not cust then return "wait" end
-    local product = CafeProductOf(cust)
-    local tool = CafePickTool(product)
-    if not tool then
-      if not CafeBuy(product, gen) then return "wait" end
-      tool = CafePickTool(product)
-      if not tool then return "wait" end
-    end
-    if not CafeEquip(tool) then return "wait" end
-    if not CafeIsActive(gen) then return "off" end
-    local ok = CafeDeliver(cust, tool, gen)
-    if ok then
-      cafeServed[cust] = true
-      task.wait(0.4)
-    else
-      task.wait(0.6)
-    end
-    return "done"
-  end
-
-  local function CafeLoop(gen)
-    local lastWarn = -10
-    while CafeIsActive(gen) do
-      local ok, why = pcall(CafeStep, gen)
-      if not ok then task.wait(1) end
-      if ok and (why == "nocafe" or why == "noshift") then
-        if os.clock() - lastWarn >= 10 then
-          lastWarn = os.clock()
-          WindUI:Notify({ Title = "自动咖啡厅", Content = "先去咖啡厅打卡当班", Duration = 2 })
-        end
-      end
-      task.wait(0.25)
-    end
-  end
-
-  local function CafeStop()
-    cafeAutoEnabled = false
-    cafeAutoGen = cafeAutoGen + 1
-    local hum = CafeGetHum()
-    local hrp = CafeGetHRP()
-    if hum and hrp then pcall(function() hum:MoveTo(hrp.Position) end) end
-    CafeAimStop()
-    CafeRestorePrompts()
-  end
-
-  if getgenv then
-    TrackCleanup(CafeStop)
-  end
-
-  PlayerTab:Toggle({
-    Title = "自动咖啡厅",
-    Desc = "当班时自动买货并交付，不用手动操作",
-    Default = false,
-    Callback = function(state)
-      CafeStop()
-      if not state then
-        WindUI:Notify({ Title = "自动咖啡厅", Content = "已关闭", Duration = 2 })
-        return
-      end
-      cafeAutoEnabled = true
-      cafeAutoGen = cafeAutoGen + 1
-      local gen = cafeAutoGen
-      task.spawn(function() CafeLoop(gen) end)
-      WindUI:Notify({ Title = "自动咖啡厅", Content = "已开启", Duration = 2 })
-    end
-  })
-end
 PlayerTab:Button({
   Title = "自杀",
   Callback = function() if player.Character then player.Character:BreakJoints() end end
@@ -10348,6 +9845,509 @@ PointsTab:Button({
     end
   end
 })
+do
+  local cafeAutoEnabled = false
+  local cafeAutoGen = 0
+  local cafeServed = setmetatable({}, { __mode = "k" })
+  local cafePromptOrig = setmetatable({}, { __mode = "k" })
+  local cafeMethod = nil
+  local cafeCamHold = nil
+
+  local function CafeIsActive(gen)
+    return cafeAutoEnabled and gen == cafeAutoGen
+  end
+
+  local function CafeGetCafe()
+    local ea = Workspace:FindFirstChild("EntertainmentArea")
+    return ea and ea:FindFirstChild("Small Cafe")
+  end
+
+  local function CafeGetHRP()
+    local c = player.Character
+    if not c then return nil end
+    local h = c:FindFirstChild("HumanoidRootPart")
+    if h and h:IsA("BasePart") then return h end
+    return nil
+  end
+
+  local function CafeGetHum()
+    local c = player.Character
+    if not c then return nil end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    if h and h.Health > 0 then return h end
+    return nil
+  end
+
+  local function CafeFlatDist(a, b)
+    local dx = a.X - b.X
+    local dz = a.Z - b.Z
+    return math.sqrt(dx * dx + dz * dz)
+  end
+
+  local function CafeProductOf(cust)
+    local p = cust:GetAttribute("CafeProduct")
+    if p == "Donut" then return "Donut" end
+    if p == "Coffee" then return "Coffee" end
+    local ok, txt = pcall(function()
+      local head = cust:FindFirstChild("Head")
+      local bill = head and head:FindFirstChild("CustomerOrderBillboard", true)
+      local lbl = bill and bill:FindFirstChild("OrderText", true)
+      return lbl and lbl.Text or ""
+    end)
+    if ok and type(txt) == "string" then
+      if string.find(txt, "甜甜圈", 1, true) or string.find(string.lower(txt), "donut") then
+        return "Donut"
+      end
+    end
+    return "Coffee"
+  end
+
+  local function CafePromptOn(cust)
+    local p = cust:FindFirstChild("CustomerOrderPrompt", true)
+    if not p then return false end
+    local ok, v = pcall(function() return p.Enabled end)
+    return ok and v == true
+  end
+
+  local function CafePickCustomer()
+    local cafe = CafeGetCafe()
+    if not cafe then return nil end
+    local folder = cafe:FindFirstChild("Customers")
+    if not folder then return nil end
+    for _, c in ipairs(folder:GetChildren()) do
+      if c:IsA("Model") and c:GetAttribute("CafeCustomer") == true
+        and c:GetAttribute("CafeWorkerUserId") == player.UserId
+        and not cafeServed[c] and CafePromptOn(c) then
+        return c
+      end
+    end
+    return nil
+  end
+
+  local function CafeShiftOn()
+    local cafe = CafeGetCafe()
+    if not cafe then return false end
+    local show = cafe:FindFirstChild("ShowPart")
+    if show then
+      if show:GetAttribute("WorkerUserId") == player.UserId
+        or show:GetAttribute("Worker1UserId") == player.UserId
+        or show:GetAttribute("Worker2UserId") == player.UserId then
+        return true
+      end
+    end
+    for _, reg in ipairs(cafe:GetChildren()) do
+      if string.find(reg.Name, "CashRegister", 1, true) then
+        local ok, wid = pcall(function() return reg:GetAttribute("WorkerUserId") end)
+        if ok and wid == player.UserId then return true end
+      end
+    end
+    return false
+  end
+
+  local function CafeAllTools()
+    local out = {}
+    local char = player.Character
+    if char then
+      for _, t in ipairs(char:GetChildren()) do
+        if t:IsA("Tool") then out[#out + 1] = t end
+      end
+    end
+    local bp = player:FindFirstChildOfClass("Backpack")
+    if bp then
+      for _, t in ipairs(bp:GetChildren()) do
+        if t:IsA("Tool") then out[#out + 1] = t end
+      end
+    end
+    return out
+  end
+
+  local function CafeUsesOf(t)
+    local n = tonumber(t:GetAttribute("CoffeeUsesRemaining"))
+    if n == nil then n = tonumber(t:GetAttribute("UsesRemaining")) end
+    return n
+  end
+
+  local function CafePickTool(product)
+    for _, t in ipairs(CafeAllTools()) do
+      local ap = t:GetAttribute("CafeProduct")
+      local isFood = t:GetAttribute("CoffeeItem") == true or ap ~= nil
+      local low = string.lower(t.Name)
+      local nameMatch
+      if product == "Donut" then
+        nameMatch = string.find(t.Name, "甜甜圈", 1, true) ~= nil or string.find(low, "donut") ~= nil
+      else
+        nameMatch = string.find(t.Name, "咖啡", 1, true) ~= nil or string.find(low, "coffee") ~= nil
+      end
+      if ap == nil then
+        isFood = isFood or nameMatch
+      end
+      local match = (ap == product) or (ap == nil and nameMatch)
+      if isFood and match and t:GetAttribute("Consumed") ~= true then
+        local n = CafeUsesOf(t)
+        if n == nil or n > 0 then return t end
+      end
+    end
+    return nil
+  end
+
+  local function CafeApplyPrompt(p)
+    if not p or not p:IsA("ProximityPrompt") then return end
+    if cafePromptOrig[p] == nil then
+      local okh, h = pcall(function() return p.HoldDuration end)
+      if okh then cafePromptOrig[p] = h end
+    end
+    pcall(function() p.HoldDuration = 0 end)
+  end
+
+  local function CafePrepPrompts()
+    local cafe = CafeGetCafe()
+    if not cafe then return end
+    CafeApplyPrompt(cafe:FindFirstChild("CafeIngredientPrompt", true))
+    CafeApplyPrompt(cafe:FindFirstChild("CafeDonutPrompt", true))
+    local folder = cafe:FindFirstChild("Customers")
+    if folder then
+      for _, c in ipairs(folder:GetChildren()) do
+        if c:IsA("Model") then
+          CafeApplyPrompt(c:FindFirstChild("CustomerOrderPrompt", true))
+        end
+      end
+    end
+  end
+
+  local function CafeRestorePrompts()
+    for p, h in pairs(cafePromptOrig) do
+      pcall(function()
+        if p and p.Parent and h ~= nil then p.HoldDuration = h end
+      end)
+    end
+    cafePromptOrig = setmetatable({}, { __mode = "k" })
+  end
+
+  local function CafeAimStart(part)
+    local cam = Workspace.CurrentCamera
+    if not (cam and part and part:IsA("BasePart")) then return end
+    if cafeCamHold == nil then
+      cafeCamHold = { cam = cam, oldType = cam.CameraType }
+    end
+    pcall(function()
+      cam.CameraType = Enum.CameraType.Scriptable
+      local pos = cam.CFrame.Position
+      if (pos - part.Position).Magnitude < 1 then
+        pos = pos + Vector3.new(0, 3, 0)
+      end
+      cam.CFrame = CFrame.lookAt(pos, part.Position)
+    end)
+  end
+
+  local function CafeAimStop()
+    if not cafeCamHold then return end
+    local c = cafeCamHold
+    cafeCamHold = nil
+    pcall(function()
+      if c.cam then c.cam.CameraType = c.oldType end
+    end)
+  end
+
+  local cafeHoldChecked, cafeHoldOk = false, false
+  local function CafeCanHold()
+    if cafeHoldChecked then return cafeHoldOk end
+    cafeHoldChecked = true
+    local ok, res = pcall(function()
+      local p = Instance.new("ProximityPrompt")
+      return type(p.InputHoldBegin) == "function" and type(p.InputHoldEnd) == "function"
+    end)
+    cafeHoldOk = ok and res == true
+    return cafeHoldOk
+  end
+
+  local function CafeCanFire()
+    return type(fireproximityprompt) == "function"
+  end
+
+  local function CafeCanKey()
+    local ok, v = pcall(function() return game:GetService("VirtualInputManager") end)
+    return ok and v ~= nil
+  end
+
+  local function CafeRawTrigger(prompt, m)
+    if m == "fire" then
+      if not CafeCanFire() then return false end
+      local ok = pcall(fireproximityprompt, prompt)
+      return ok
+    elseif m == "hold" then
+      if not CafeCanHold() then return false end
+      local ok = pcall(function()
+        prompt:InputHoldBegin()
+        task.wait(0.12)
+        prompt:InputHoldEnd()
+      end)
+      return ok
+    elseif m == "key" then
+      if not CafeCanKey() then return false end
+      local ok = pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+        task.wait(0.18)
+        vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+      end)
+      return ok
+    end
+    return false
+  end
+
+  local function CafeDoPrompt(prompt, verify, gen)
+    if not prompt then return false end
+    local pen = true
+    pcall(function() pen = prompt.Enabled end)
+    if pen == false then return false end
+    local order = {}
+    if cafeMethod then order[#order + 1] = cafeMethod end
+    for _, m in ipairs({"fire", "hold", "key"}) do
+      if m ~= cafeMethod then order[#order + 1] = m end
+    end
+    local part = prompt.Parent
+    for _, m in ipairs(order) do
+      if not CafeIsActive(gen) then return false end
+      CafeAimStart(part)
+      local sent = CafeRawTrigger(prompt, m)
+      if sent then
+        local t0 = os.clock()
+        local passed = false
+        while os.clock() - t0 < 1.1 do
+          if verify() then passed = true break end
+          task.wait(0.05)
+        end
+        if not passed and verify() then passed = true end
+        if passed then
+          cafeMethod = m
+          CafeAimStop()
+          return true
+        end
+      end
+    end
+    CafeAimStop()
+    return false
+  end
+
+  local function CafeWalkTo(part, stopDist, timeout, gen)
+    local hrp = CafeGetHRP()
+    local hum = CafeGetHum()
+    if not (hrp and hum and part and part:IsA("BasePart")) then return false end
+    stopDist = stopDist or 5
+    timeout = timeout or 10
+    if CafeFlatDist(hrp.Position, part.Position) <= stopDist then return true end
+    local goal = Vector3.new(part.Position.X, hrp.Position.Y, part.Position.Z)
+    local waypoints = nil
+    local ok, path = pcall(function()
+      local pf = game:GetService("PathfindingService")
+      local p = pf:CreatePath({
+        AgentRadius = 2,
+        AgentHeight = 5,
+        AgentCanJump = true,
+        AgentMaxSlope = 45,
+        WaypointSpacing = 4,
+      })
+      p:ComputeAsync(hrp.Position, goal)
+      return p
+    end)
+    if ok and path and path.Status == Enum.PathStatus.Success then
+      local ok2, wps = pcall(function() return path:GetWaypoints() end)
+      if ok2 and wps and #wps > 0 then waypoints = wps end
+    end
+    local t0 = os.clock()
+    local lastCheck = os.clock()
+    local lastPos = hrp.Position
+    local function stuck()
+      local now = os.clock()
+      if now - lastCheck > 1.0 then
+        local moved = (hrp.Position - lastPos).Magnitude
+        lastCheck = now
+        lastPos = hrp.Position
+        if moved < 0.35 then return true end
+      end
+      return false
+    end
+    if waypoints then
+      for i, wp in ipairs(waypoints) do
+        if i == 1 then continue end
+        if not CafeIsActive(gen) then break end
+        if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
+        if os.clock() - t0 > timeout then break end
+        pcall(function() hum:MoveTo(wp.Position) end)
+        if wp.Action == Enum.PathWaypointAction.Jump then
+          pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+        end
+        local tw = os.clock()
+        while os.clock() - tw < 3.0 and os.clock() - t0 < timeout do
+          if not CafeIsActive(gen) then break end
+          if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
+          if CafeFlatDist(hrp.Position, wp.Position) < 1.6 then break end
+          if stuck() then break end
+          task.wait(0.1)
+        end
+      end
+    else
+      pcall(function() hum:MoveTo(goal) end)
+      while os.clock() - t0 < timeout do
+        if not CafeIsActive(gen) then break end
+        if CafeFlatDist(hrp.Position, part.Position) <= stopDist then break end
+        if stuck() then break end
+        task.wait(0.1)
+      end
+    end
+    local h2 = CafeGetHRP()
+    if h2 then pcall(function() hum:MoveTo(h2.Position) end) end
+    return h2 ~= nil and CafeFlatDist(h2.Position, part.Position) <= stopDist + 2.5
+  end
+
+  local function CafeBuy(product, gen)
+    CafePrepPrompts()
+    local cafe = CafeGetCafe()
+    if not cafe then return false end
+    local prompt
+    if product == "Donut" then
+      prompt = cafe:FindFirstChild("CafeDonutPrompt", true)
+    else
+      prompt = cafe:FindFirstChild("CafeIngredientPrompt", true)
+    end
+    if not prompt then return false end
+    local part = prompt.Parent
+    if part and part:IsA("BasePart") then
+      CafeWalkTo(part, 5, 10, gen)
+      task.wait(0.1)
+    end
+    local before = CafeAllTools()
+    local beforeSet = {}
+    for _, t in ipairs(before) do beforeSet[t] = true end
+    return CafeDoPrompt(prompt, function()
+      for _, t in ipairs(CafeAllTools()) do
+        if not beforeSet[t] then return true end
+      end
+      return false
+    end, gen)
+  end
+
+  local function CafeEquip(tool)
+    local char = player.Character
+    if not char then return false end
+    if tool.Parent == char then return true end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+      pcall(function() hum:EquipTool(tool) end)
+      task.wait(0.12)
+    end
+    if tool.Parent ~= char then
+      pcall(function() tool.Parent = char end)
+      task.wait(0.08)
+    end
+    return tool.Parent == char
+  end
+
+  local function CafeDeliver(cust, tool, gen)
+    if not cust or not cust.Parent then return false end
+    CafePrepPrompts()
+    local prompt = cust:FindFirstChild("CustomerOrderPrompt", true)
+    if not prompt then return false end
+    local target = cust:FindFirstChild("HumanoidRootPart")
+    if target and target:IsA("BasePart") then
+      CafeWalkTo(target, 5, 10, gen)
+      task.wait(0.1)
+    end
+    if not cust.Parent then return false end
+    prompt = cust:FindFirstChild("CustomerOrderPrompt", true)
+    if not prompt then return false end
+    local oldOrder = cust:GetAttribute("OrderId")
+    local oldUses = tool and CafeUsesOf(tool)
+    return CafeDoPrompt(prompt, function()
+      if cust.Parent == nil then return true end
+      local o = cust:GetAttribute("OrderId")
+      if oldOrder ~= nil and o ~= nil and o ~= oldOrder then return true end
+      if tool then
+        local nu = CafeUsesOf(tool)
+        if oldUses ~= nil and nu ~= nil and nu ~= oldUses then return true end
+        if tool:GetAttribute("Consumed") == true then return true end
+      end
+      local pen = true
+      pcall(function() pen = prompt.Enabled end)
+      if pen == false then return true end
+      return false
+    end, gen)
+  end
+
+  local function CafeStep(gen)
+    if not CafeIsActive(gen) then return "off" end
+    CafePrepPrompts()
+    local cafe = CafeGetCafe()
+    if not cafe then return "nocafe" end
+    if not CafeShiftOn() then return "noshift" end
+    local cust = CafePickCustomer()
+    if not cust then return "wait" end
+    local product = CafeProductOf(cust)
+    local tool = CafePickTool(product)
+    if not tool then
+      if not CafeBuy(product, gen) then return "wait" end
+      tool = CafePickTool(product)
+      if not tool then return "wait" end
+    end
+    if not CafeEquip(tool) then return "wait" end
+    if not CafeIsActive(gen) then return "off" end
+    local ok = CafeDeliver(cust, tool, gen)
+    if ok then
+      cafeServed[cust] = true
+      task.wait(0.4)
+    else
+      task.wait(0.6)
+    end
+    return "done"
+  end
+
+  local function CafeLoop(gen)
+    local lastWarn = -10
+    while CafeIsActive(gen) do
+      local ok, why = pcall(CafeStep, gen)
+      if not ok then task.wait(1) end
+      if ok and (why == "nocafe" or why == "noshift") then
+        if os.clock() - lastWarn >= 10 then
+          lastWarn = os.clock()
+          WindUI:Notify({ Title = "自动咖啡厅", Content = "先去咖啡厅打卡当班", Duration = 2 })
+        end
+      end
+      task.wait(0.25)
+    end
+  end
+
+  local function CafeStop()
+    cafeAutoEnabled = false
+    cafeAutoGen = cafeAutoGen + 1
+    local hum = CafeGetHum()
+    local hrp = CafeGetHRP()
+    if hum and hrp then pcall(function() hum:MoveTo(hrp.Position) end) end
+    CafeAimStop()
+    CafeRestorePrompts()
+  end
+
+  if getgenv then
+    TrackCleanup(CafeStop)
+  end
+
+  PointsTab:Toggle({
+    Title = "自动咖啡厅",
+    Desc = "当班时自动买货并交付，不用手动操作",
+    Default = false,
+    Callback = function(state)
+      CafeStop()
+      if not state then
+        WindUI:Notify({ Title = "自动咖啡厅", Content = "已关闭", Duration = 2 })
+        return
+      end
+      cafeAutoEnabled = true
+      cafeAutoGen = cafeAutoGen + 1
+      local gen = cafeAutoGen
+      task.spawn(function() CafeLoop(gen) end)
+      WindUI:Notify({ Title = "自动咖啡厅", Content = "已开启", Duration = 2 })
+    end
+  })
+end
 local TeleportTab = Window:Tab({ Title = "传送", Icon = "map-pin" })
 TeleportTab:Section({ Title = "我的摊位" })
 TeleportTab:Button({
