@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.36.0"
+local SCRIPT_VERSION = "4.37.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2066,7 +2066,7 @@ local function ServerHop(mode)
     local ok, err = pcall(function()
       local teleportService = game:GetService("TeleportService")
       if mode == "new" then
-        WindUI:Notify({ Title = "传送服务器", Content = "正在前往新服务器…", Duration = 3 })
+        WindUI:Notify({ Title = "传送服务器", Content = "正在匹配延迟低的服务器…", Duration = 3 })
         teleportService:Teleport(game.PlaceId, player)
         return
       end
@@ -2157,7 +2157,7 @@ local function ServerHop(mode)
 end
 MainTab:Button({ Title = "传送到人最多的服务器", Callback = function() ServerHop("high") end })
 MainTab:Button({ Title = "传送到人最少的服务器", Callback = function() ServerHop("low") end })
-MainTab:Button({ Title = "传送到延迟低的服务器", Callback = function() ServerHop("ping") end })
+MainTab:Button({ Title = "传送到延迟低的服务器", Callback = function() ServerHop("new") end })
 task.spawn(function()
   local jobFrame = nil
   for _ = 1, 100 do
