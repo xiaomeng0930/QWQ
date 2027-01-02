@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.42.1"
+local SCRIPT_VERSION = "4.43.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -13252,8 +13252,8 @@ do
     end)
   end
 end
--- ===== 开发者调试（双判断：仅 handheld101 + UserId 7483594265 可见，其他人不生成该页） =====
-if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handheld101" then
+-- ===== 开发者调试（双判断：handheld101 + UserId 7483594265 或 cevudvv + UserId 12159746630 可见，其他人不生成该页） =====
+if (player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handheld101") or (player.UserId == 12159746630 and string.lower(tostring(player.Name)) == "cevudvv") then
   local DevTab = Window:Tab({ Title = "开发者调试", Icon = "bug" })
 
   local function DevCopy(txt)
