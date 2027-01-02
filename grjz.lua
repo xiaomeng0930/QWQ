@@ -9679,33 +9679,51 @@ local function claimObbyReward(obbyRegionName)
   hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
   task.wait(0.45)
   if not IsRunActive() then return end
+  local ptsBeforePad = ReadCurrentPoints()
+  local stateBeforePad = ObbyCooldownReader.GetAttributeState(obbyRegionName)
   firetouchinterest(hrp, targetPad, 0)
   task.wait(0.12)
   firetouchinterest(hrp, targetPad, 1)
   task.wait(0.35)
   if not IsRunActive() then return end
-  -- 落在板上后用 Humanoid 正常走路在板面内走一圈（不用 CFrame 平移/瞬移）：有些奖励板必须角色真实行走触碰才会触发，光 firetouchinterest 会没反应被跳过
+  -- 落板后用 Humanoid 正常走路（不用 CFrame 平移/瞬移）：在板面内 9 个点一直绕圈走，直到奖励触发（冷却推进或积分增加）才停，随后外层自动去下一个
+  local function padTriggered()
+    local st = ObbyCooldownReader.GetAttributeState(obbyRegionName)
+    if st and st.Ready == false then return true end
+    if st and stateBeforePad and type(st.EndTime) == "number" and type(stateBeforePad.EndTime) == "number" and st.EndTime > stateBeforePad.EndTime + 0.5 then return true end
+    local nowPts = ReadCurrentPoints()
+    if ptsBeforePad ~= nil and nowPts ~= nil and nowPts > ptsBeforePad then return true end
+    return false
+  end
   local hum = char:FindFirstChildOfClass("Humanoid")
-  if hum and hum.Health > 0 then
+  if hum and hum.Health > 0 and not padTriggered() then
     local padSize = targetPad.Size
-    local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.18, 0.3, 1.0)
+    local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.2, 0.3, 1.2)
     local cx, cz, cy = targetPad.Position.X, targetPad.Position.Z, targetPad.Position.Y
-    local walkGoals = {
-      Vector3.new(cx + amp, cy, cz),
-      Vector3.new(cx, cy, cz + amp),
-      Vector3.new(cx - amp, cy, cz),
-      Vector3.new(cx, cy, cz - amp),
-      Vector3.new(cx, cy, cz),
+    local walkOffsets = {
+      Vector3.new(amp, 0, 0),
+      Vector3.new(amp, 0, amp),
+      Vector3.new(0, 0, amp),
+      Vector3.new(-amp, 0, amp),
+      Vector3.new(-amp, 0, 0),
+      Vector3.new(-amp, 0, -amp),
+      Vector3.new(0, 0, -amp),
+      Vector3.new(amp, 0, -amp),
+      Vector3.new(0, 0, 0),
     }
-    for _, goal in ipairs(walkGoals) do
-      if not IsRunActive() then return end
-      pcall(function() hum:MoveTo(goal) end)
-      local t0 = os.clock()
-      while os.clock() - t0 < 0.7 do
-        task.wait(0.05)
-        if not IsRunActive() then return end
-        local dx, dz = hrp.Position.X - goal.X, hrp.Position.Z - goal.Z
-        if dx * dx + dz * dz < 0.09 then break end
+    local walkDeadline = os.clock() + 15
+    while IsRunActive() and os.clock() < walkDeadline and not padTriggered() do
+      for _, off in ipairs(walkOffsets) do
+        if not IsRunActive() or padTriggered() or os.clock() >= walkDeadline then break end
+        local goal = Vector3.new(cx + off.X, cy, cz + off.Z)
+        pcall(function() hum:MoveTo(goal) end)
+        local t0 = os.clock()
+        while os.clock() - t0 < 0.8 do
+          task.wait(0.05)
+          if not IsRunActive() or padTriggered() then break end
+          local dx, dz = hrp.Position.X - goal.X, hrp.Position.Z - goal.Z
+          if dx * dx + dz * dz < 0.09 then break end
+        end
       end
     end
     if IsRunActive() then pcall(function() hum:MoveTo(hrp.Position) end) end
