@@ -9684,26 +9684,31 @@ local function claimObbyReward(obbyRegionName)
   firetouchinterest(hrp, targetPad, 1)
   task.wait(0.35)
   if not IsRunActive() then return end
-  -- 落在板上后在板面范围内小幅走一圈：有些奖励板必须角色实体移动触碰才会触发，光 firetouchinterest 会没反应被跳过
-  local padSize = targetPad.Size
-  local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.2, 0.3, 1.2)
-  local padX, padZ = targetPad.Position.X, targetPad.Position.Z
-  local standY = hrp.Position.Y
-  local padWalk = {
-    Vector3.new(amp, 0, 0),
-    Vector3.new(amp, 0, amp),
-    Vector3.new(0, 0, amp),
-    Vector3.new(-amp, 0, amp),
-    Vector3.new(-amp, 0, 0),
-    Vector3.new(-amp, 0, -amp),
-    Vector3.new(0, 0, -amp),
-    Vector3.new(amp, 0, -amp),
-    Vector3.new(0, 0, 0),
-  }
-  for _, off in ipairs(padWalk) do
-    if not IsRunActive() then return end
-    hrp.CFrame = CFrame.new(Vector3.new(padX + off.X, standY, padZ + off.Z))
-    task.wait(0.07)
+  -- 落在板上后用 Humanoid 正常走路在板面内走一圈（不用 CFrame 平移/瞬移）：有些奖励板必须角色真实行走触碰才会触发，光 firetouchinterest 会没反应被跳过
+  local hum = char:FindFirstChildOfClass("Humanoid")
+  if hum and hum.Health > 0 then
+    local padSize = targetPad.Size
+    local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.18, 0.3, 1.0)
+    local cx, cz, cy = targetPad.Position.X, targetPad.Position.Z, targetPad.Position.Y
+    local walkGoals = {
+      Vector3.new(cx + amp, cy, cz),
+      Vector3.new(cx, cy, cz + amp),
+      Vector3.new(cx - amp, cy, cz),
+      Vector3.new(cx, cy, cz - amp),
+      Vector3.new(cx, cy, cz),
+    }
+    for _, goal in ipairs(walkGoals) do
+      if not IsRunActive() then return end
+      pcall(function() hum:MoveTo(goal) end)
+      local t0 = os.clock()
+      while os.clock() - t0 < 0.7 do
+        task.wait(0.05)
+        if not IsRunActive() then return end
+        local dx, dz = hrp.Position.X - goal.X, hrp.Position.Z - goal.Z
+        if dx * dx + dz * dz < 0.09 then break end
+      end
+    end
+    if IsRunActive() then pcall(function() hum:MoveTo(hrp.Position) end) end
   end
 end
 local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
