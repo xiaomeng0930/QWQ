@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.6"
+local SCRIPT_VERSION = "4.50.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -7714,6 +7714,8 @@ local drawRemote = nil
 local drawOpenWait = nil
 local drawSaveWait = nil
 local drawScanCache = nil
+local drawSimSpeed = 5
+local drawActiveId = nil
 local drawStatus = PlayerTab:Paragraph({ Title = "画画状态", Desc = "空闲：填图片地址后点「读取图片」" })
 local function DrawSetStatus(text)
   pcall(function()
@@ -7754,7 +7756,8 @@ end
 local drawWidths = { 2, 4, 8, 14, 24 }
 local drawLevels = { 6, 7, 8, 10, 12, 14, 17, 20, 24 }
 local drawMaxPairs = 14000
-local function DrawBuildStrokes(iw, ih, buf)
+local drawMaxRuns = 4600
+local function DrawBuildPlan(iw, ih, buf)
   local function px(x, y)
     local i = (y * iw + x) * 4
     return buffer.readu8(buf, i), buffer.readu8(buf, i + 1), buffer.readu8(buf, i + 2), buffer.readu8(buf, i + 3)
@@ -7764,7 +7767,7 @@ local function DrawBuildStrokes(iw, ih, buf)
   for _, cell in ipairs(drawLevels) do
     local cols, rows = math.floor(700 / cell), math.floor(450 / cell)
     local cw, ch = 700 / cols, 450 / rows
-    local grid, usedMap, runs, used = {}, {}, 0, 0
+    local grid, usedMap, runsN, used = {}, {}, 0, 0
     for r = 1, rows do
       local row, prev = {}, nil
       for c = 1, cols do
@@ -7796,56 +7799,115 @@ local function DrawBuildStrokes(iw, ih, buf)
         row[c] = key
         if key then
           if not usedMap[key] then usedMap[key] = true; used = used + 1 end
-          if key ~= prev then runs = runs + 1 end
+          if key ~= prev then runsN = runsN + 1 end
         end
         prev = key
       end
       grid[r] = row
     end
-    if 3 * runs - used <= drawMaxPairs then
+    if 3 * runsN - used <= drawMaxPairs and runsN <= drawMaxRuns then
       local target = math.max(cw, ch) * 0.99
       local wIdx = 5
       for i = 1, 5 do
         if drawWidths[i] >= target then wIdx = i; break end
       end
-      local segs = {}
+      local compId = {}
+      for r = 1, rows do compId[r] = {} end
+      local comps = {}
+      for r0 = 1, rows do
+        local row0 = grid[r0]
+        for c0 = 1, cols do
+          local key0 = row0[c0]
+          if key0 and not compId[r0][c0] then
+            local id = #comps + 1
+            local comp = { runs = {}, minRow = r0, minCol = c0, key = key0 }
+            comps[id] = comp
+            compId[r0][c0] = id
+            local qr, qc = { r0 }, { c0 }
+            local head = 1
+            while head <= #qr do
+              local cr, cc = qr[head], qc[head]
+              head = head + 1
+              if cr > 1 and compId[cr - 1][cc] == nil and grid[cr - 1][cc] == key0 then
+                compId[cr - 1][cc] = id
+                qr[#qr + 1] = cr - 1; qc[#qc + 1] = cc
+              end
+              if cr < rows and compId[cr + 1][cc] == nil and grid[cr + 1][cc] == key0 then
+                compId[cr + 1][cc] = id
+                qr[#qr + 1] = cr + 1; qc[#qc + 1] = cc
+              end
+              if cc > 1 and compId[cr][cc - 1] == nil and grid[cr][cc - 1] == key0 then
+                compId[cr][cc - 1] = id
+                qr[#qr + 1] = cr; qc[#qc + 1] = cc - 1
+              end
+              if cc < cols and compId[cr][cc + 1] == nil and grid[cr][cc + 1] == key0 then
+                compId[cr][cc + 1] = id
+                qr[#qr + 1] = cr; qc[#qc + 1] = cc + 1
+              end
+            end
+          end
+        end
+      end
       for r = 1, rows do
-        local row, c = grid[r], 1
+        local row = grid[r]
+        local c = 1
         while c <= cols do
-          local v = row[c]
-          if v then
+          local key = row[c]
+          if key then
             local s = c
-            while c < cols and row[c + 1] == v do c = c + 1 end
-            local list = segs[v]
-            if not list then list = {}; segs[v] = list end
-            list[#list + 1] = { math.floor((s - 0.5) * 1000 / cols + 0.5), math.floor((c - 0.5) * 1000 / cols + 0.5), math.floor((r - 0.5) * 1000 / rows + 0.5) }
+            while c < cols and row[c + 1] == key do c = c + 1 end
+            local e = c
+            local cid = compId[r][s]
+            local comp = comps[cid]
+            if comp then
+              local r5, g5, b5 = math.floor(key / 64), math.floor(key / 8) % 8, key % 8
+              local color = 3 * 16777216 + (r5 * 32 + 16) * 65536 + (g5 * 32 + 16) * 256 + (b5 * 32 + 16)
+              comp.runs[#comp.runs + 1] = {
+                r = r, s = s, e = e,
+                x1 = (s - 0.5) * 1000 / cols,
+                x2 = (e - 0.5) * 1000 / cols,
+                y = (r - 0.5) * 1000 / rows,
+                color = color, wIdx = wIdx,
+              }
+              if s < comp.minCol then comp.minCol = s end
+            end
           end
           c = c + 1
         end
       end
-      local ids = {}
-      for id in pairs(segs) do ids[#ids + 1] = id end
-      table.sort(ids)
-      local strokes, segCount = {}, 0
-      for _, id in ipairs(ids) do
-        local r5, g5, b5 = math.floor(id / 64), math.floor(id / 8) % 8, id % 8
-        local st = { 3 * 16777216 + (r5 * 32 + 16) * 65536 + (g5 * 32 + 16) * 256 + (b5 * 32 + 16), wIdx }
-        local list = segs[id]
-        for i = 1, #list do
-          local g = list[i]
-          if i > 1 then
-            st[#st + 1] = 1001
-            st[#st + 1] = 1001
+      table.sort(comps, function(a, b)
+        if a.minRow ~= b.minRow then return a.minRow < b.minRow end
+        return a.minCol < b.minCol
+      end)
+      local plan = {}
+      for ci, comp in ipairs(comps) do
+        local rs = comp.runs
+        table.sort(rs, function(a, b)
+          if a.r ~= b.r then return a.r < b.r end
+          return a.s < b.s
+        end)
+        local i = 1
+        local flip = false
+        while i <= #rs do
+          local r0 = rs[i].r
+          local j = i
+          while j <= #rs and rs[j].r == r0 do j = j + 1 end
+          if flip then
+            for k = j - 1, i, -1 do
+              local q = rs[k]
+              plan[#plan + 1] = { ax = q.x2, bx = q.x1, y = q.y, color = q.color, wIdx = q.wIdx, comp = ci }
+            end
+          else
+            for k = i, j - 1 do
+              local q = rs[k]
+              plan[#plan + 1] = { ax = q.x1, bx = q.x2, y = q.y, color = q.color, wIdx = q.wIdx, comp = ci }
+            end
           end
-          st[#st + 1] = g[1]
-          st[#st + 1] = g[3]
-          st[#st + 1] = g[2]
-          st[#st + 1] = g[3]
-          segCount = segCount + 1
+          flip = not flip
+          i = j
         end
-        strokes[#strokes + 1] = st
       end
-      return strokes, cols, rows, segCount, used, wIdx
+      return { plan = plan, total = #plan, comps = #comps, cols = cols, rows = rows, colors = used }
     end
   end
   return nil
@@ -8020,10 +8082,11 @@ local function DrawDoRead()
     if iw * ih > 1600000 then error(string.format("图太大 %dx%d", iw, ih), 0) end
     local buf = ei:ReadPixelsBuffer(Vector2.zero, sz)
     if not buf then error("ReadPixelsBuffer 返回空", 0) end
-    local strokes, cols, rows, segs, colors = DrawBuildStrokes(iw, ih, buf)
-    if not strokes then error("图片太复杂，超出笔迹上限", 0) end
-    drawArt = { strokes = strokes, segs = segs, colors = colors, cols = cols, rows = rows }
-    DrawSetStatus(string.format("已读取 %dx%d · 网格 %d×%d · %d色 · %d段", iw, ih, cols, rows, colors, segs))
+    local planArt = DrawBuildPlan(iw, ih, buf)
+    if not planArt then error("图片太复杂，超出笔迹上限", 0) end
+    if planArt.total <= 0 then error("图片内容为空", 0) end
+    drawArt = planArt
+    DrawSetStatus(string.format("已读取 %dx%d · 网格 %d×%d · %d色 · %d笔", iw, ih, planArt.cols, planArt.rows, planArt.colors, planArt.total))
   end)
   drawBusy = false
   if not okAll then
@@ -8083,53 +8146,198 @@ local function DrawDoDraw()
     local d = r.data
     if d.ReadOnly then error("画纸只读", 0) end
     if d.Portrait then error("这是竖版画纸，先在画纸界面切成横版再试", 0) end
-    local strokes = {}
-    for i = 1, #drawArt.strokes do strokes[i] = drawArt.strokes[i] end
+    drawActiveId = d.Id
     local drawModDir = nil
     pcall(function() drawModDir = game:GetService("ReplicatedStorage"):FindFirstChild("Drawing") end)
     if not drawModDir then error("找不到新版画画模块 ReplicatedStorage.Drawing", 0) end
     local okPF, PaperFrame = pcall(require, drawModDir:WaitForChild("PaperFrame", 5))
     local okPT, PaperTransfer = pcall(require, drawModDir:WaitForChild("PaperTransfer", 5))
-    if not okPF or not okPT or type(PaperFrame) ~= "table" or type(PaperTransfer) ~= "table" then
-      error("加载新版画画模块失败: " .. tostring(PaperFrame) .. " / " .. tostring(PaperTransfer), 0)
+    local okPS, PaperPixels = pcall(require, drawModDir:WaitForChild("DrawingPaperPixels", 5))
+    if not okPF or not okPT or not okPS or type(PaperFrame) ~= "table" or type(PaperTransfer) ~= "table" or type(PaperPixels) ~= "table" then
+      error("加载新版画画模块失败: " .. tostring(PaperFrame) .. " / " .. tostring(PaperTransfer) .. " / " .. tostring(PaperPixels), 0)
     end
-    DrawSetStatus("打包笔画中… " .. drawArt.segs .. " 段")
-    local okLegacy, state = pcall(PaperFrame.legacy, strokes)
-    if not okLegacy or type(state) ~= "table" then error("转换笔画失败: " .. tostring(state), 0) end
+    local plan = drawArt.plan
+    local total = #plan
+    local state = PaperFrame.new()
+    local ES = game:GetService("EncodingService")
+    local rev = d.Revision
+    local layerIdx = math.max(1, math.floor(plan[1].color / 16777216))
+    local totalLen = 0
+    for i = 1, total do
+      local q = plan[i]
+      totalLen = totalLen + math.max(math.abs(q.bx - q.ax), 1)
+    end
+    local baseSpeed = math.max(420, totalLen / 115) * (0.9 + math.random() * 0.25)
+    local compGap = math.clamp(24 / math.max(drawArt.comps, 1), 0.02, 0.45)
+    local ras = buffer.create(256 * 165 * 4)
+    local pend = nil
+    local seq = 0
+    local liveCount = 0
+    local firstPatch = true
+    local function syncCells(x0, y0, x1, y1)
+      local L = state.Layers[layerIdx]
+      if not L then return end
+      local cx0 = math.clamp(math.floor(x0 * 256 / 700) - 1, 0, 255)
+      local cx1 = math.clamp(math.floor(x1 * 256 / 700) + 1, 0, 255)
+      local cy0 = math.clamp(math.floor(y0 * 165 / 450) - 1, 0, 164)
+      local cy1 = math.clamp(math.floor(y1 * 165 / 450) + 1, 0, 164)
+      for cy = cy0, cy1 do
+        local sy = math.clamp(math.floor((cy + 0.5) * 450 / 165), 0, 449)
+        local rowoff = sy * 700 * 4
+        local drow = cy * 256 * 4
+        for cx = cx0, cx1 do
+          local sx = math.clamp(math.floor((cx + 0.5) * 700 / 256), 0, 699)
+          buffer.copy(ras, drow + cx * 4, L, rowoff + sx * 4, 4)
+        end
+      end
+      if not pend then
+        pend = { cx0, cy0, cx1, cy1 }
+      else
+        if cx0 < pend[1] then pend[1] = cx0 end
+        if cy0 < pend[2] then pend[2] = cy0 end
+        if cx1 > pend[3] then pend[3] = cx1 end
+        if cy1 > pend[4] then pend[4] = cy1 end
+      end
+    end
+    local function sendPatch()
+      if not pend then return end
+      local cx0, cy0, cx1, cy1 = pend[1], pend[2], pend[3], pend[4]
+      pend = nil
+      local w, h = cx1 - cx0 + 1, cy1 - cy0 + 1
+      local region = buffer.create(w * h * 4)
+      for y = 0, h - 1 do
+        buffer.copy(region, y * w * 4, ras, ((cy0 + y) * 256 + cx0) * 4, w * 4)
+      end
+      seq = seq + 1
+      local reset = firstPatch or (w == 256 and h == 165)
+      firstPatch = false
+      liveCount = liveCount + 1
+      drawRemote:FireServer("LivePatch", d.Id, rev, {
+        X = cx0, Y = cy0, W = w, H = h,
+        Data = ES:CompressBuffer(region, Enum.CompressionAlgorithm.Zstd, 1),
+        Reset = reset, Portrait = false, Sequence = seq,
+      })
+    end
+    DrawSetStatus(string.format("模拟手绘 0%% · 共 %d 笔 · %d 块区域", total, drawArt.comps))
+    task.wait(0.5 + math.random() * 0.5)
+    local idx = 1
+    local runProg = 0
+    local doneRuns = 0
+    local nextPatch = os.clock() + 0.12
+    local waitUntil = os.clock()
+    local lastT = os.clock()
+    local nextThinkAt = os.clock() + 7 + math.random() * 8
+    local lastShown = -1
+    while idx <= total do
+      if not IsRunActive() then error("脚本已重载", 0) end
+      local now = os.clock()
+      if now >= waitUntil then
+        local dt = math.min(now - lastT, 0.06)
+        lastT = now
+        local speedMul = math.clamp((drawSimSpeed or 5) / 5, 0.1, 5)
+        local budget = baseSpeed * speedMul * dt
+        while budget > 0 and idx <= total do
+          local q = plan[idx]
+          local ax, bx, yy = q.ax, q.bx, q.y
+          local len = math.max(math.abs(bx - ax), 1)
+          local step = math.min(budget, len - runProg)
+          if step <= 0 then step = math.min(budget, 0.01) end
+          local t0p = runProg / len
+          local t1p = math.min((runProg + step) / len, 1)
+          local xa = ax + (bx - ax) * t0p
+          local xb = ax + (bx - ax) * t1p
+          local st = { q.color, q.wIdx, math.floor(xa + 0.5), math.floor(yy + 0.5), math.floor(xb + 0.5), math.floor(yy + 0.5) }
+          local okA, eA = pcall(PaperPixels.ApplyStroke, state, st)
+          if not okA then error("应用笔画失败: " .. tostring(eA), 0) end
+          local rad = drawWidths[q.wIdx] * 0.5 + 1.5
+          syncCells(math.min(xa, xb) * 0.7 - rad, yy * 0.45 - rad, math.max(xa, xb) * 0.7 + rad, yy * 0.45 + rad)
+          budget = budget - step
+          runProg = runProg + step
+          if runProg >= len - 0.001 then
+            idx = idx + 1
+            runProg = 0
+            doneRuns = doneRuns + 1
+            local pause = 0.04 + math.random() * 0.08
+            local nx = plan[idx]
+            if nx and nx.comp ~= q.comp then pause = pause + compGap * (0.7 + math.random() * 0.6) end
+            local clk = os.clock()
+            if clk >= nextThinkAt then
+              pause = pause + 0.7 + math.random() * 1.4
+              nextThinkAt = clk + 8 + math.random() * 14
+            end
+            waitUntil = clk + pause
+            lastT = clk
+            break
+          end
+        end
+      else
+        lastT = os.clock()
+      end
+      now = os.clock()
+      if pend and now >= nextPatch then
+        sendPatch()
+        nextPatch = now + 0.13 + math.random() * 0.05
+      end
+      local pct = math.floor(doneRuns * 100 / total)
+      if pct ~= lastShown then
+        lastShown = pct
+        DrawSetStatus(string.format("模拟手绘 %d%% · 已画 %d/%d 笔 · 预览 %d 次 · 速度 %d", pct, doneRuns, total, liveCount, math.floor(drawSimSpeed or 5)))
+      end
+      task.wait(0.02)
+    end
+    if pend then sendPatch() end
+    DrawSetStatus("保存中… " .. total .. " 笔")
+    state.Count = total
+    state.BrushTail = nil
     local okPack, pixels = pcall(PaperFrame.pack, state)
     if not okPack or typeof(pixels) ~= "buffer" then error("打包像素失败: " .. tostring(pixels), 0) end
     local reqId = math.random(100000000, 999999999)
     drawSaveWait = { RequestId = reqId, Id = d.Id }
     DrawSetStatus("提交中… " .. buffer.len(pixels) .. " 字节")
-    local okSplit, total = pcall(PaperTransfer.split, pixels, function(idx, part)
-      drawRemote:FireServer("InkSlice", d.Id, d.Revision, reqId, idx, part)
+    local okSplit, totalBytes = pcall(PaperTransfer.split, pixels, function(idx2, part)
+      drawRemote:FireServer("InkSlice", d.Id, rev, reqId, idx2, part)
     end)
-    if not okSplit then error("分片失败: " .. tostring(total), 0) end
-    drawRemote:FireServer("Save", d.Id, d.Revision, total, reqId, false)
+    if not okSplit then error("分片失败: " .. tostring(totalBytes), 0) end
+    drawRemote:FireServer("Save", d.Id, rev, totalBytes, reqId, false)
     local t1 = os.clock()
     while not drawSaveWait.result and os.clock() - t1 < 20 do
       if not IsRunActive() then error("脚本已重载", 0) end
       task.wait(0.05)
     end
     pcall(function() drawRemote:FireServer("LiveEnd", d.Id) end)
+    drawActiveId = nil
     local s = drawSaveWait.result
     drawSaveWait = nil
     if not s then error("保存超时", 0) end
     if not s.ok then error("保存失败: " .. s.msg, 0) end
     local tip = ""
     if s.data.AddedToAlbum then tip = " · 已存入画册" end
-    DrawSetStatus(string.format("完成 ✓ %d 段 %d 色 · 版本 → %s%s", drawArt.segs, drawArt.colors, tostring(s.data.Revision), tip))
+    DrawSetStatus(string.format("完成 ✓ %d 笔 %d 色 · 版本 → %s%s", total, drawArt.colors, tostring(s.data.Revision), tip))
     WindUI:Notify({ Title = "自动画画", Content = "完成 ✓ 已保存到画纸", Duration = 3 })
   end)
   drawBusy = false
   drawOpenWait = nil
   drawSaveWait = nil
   if not okAll then
+    if drawActiveId and drawRemote then
+      pcall(function() drawRemote:FireServer("LiveEnd", drawActiveId) end)
+    end
+    drawActiveId = nil
     local msg = tostring(errAll)
     DrawSetStatus(msg)
     WindUI:Notify({ Title = "自动画画", Content = msg, Duration = 4 })
   end
 end
+PlayerTab:Slider({
+  Title = "手绘速度（1慢~10快）",
+  Icon = "zap",
+  Value = { Min = 1, Max = 10, Default = 5 },
+  Step = 1,
+  Callback = function(v)
+    local n = tonumber(v) or 5
+    drawSimSpeed = math.clamp(n, 1, 10)
+  end
+})
 PlayerTab:Button({
   Title = "读取图片",
   Callback = function()
