@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.6"
+local SCRIPT_VERSION = "4.40.7"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -7883,27 +7883,31 @@ local function DrawGetEditableImage(source, data)
 end
 local function DrawScanImages()
   if drawScanCache then return drawScanCache end
-  local out, nodes = {}, 0
-  local function walk(root, depth)
-    if nodes > 800 or depth < 0 then return end
+  local out = {}
+  local nodes = 0
+  local queue = { { path = ".", depth = 0 } }
+  local head = 1
+  while head <= #queue and nodes < 4000 do
+    local root, depth = queue[head].path, queue[head].depth
+    head = head + 1
     local ok, items = pcall(listfiles, root)
-    if not ok or type(items) ~= "table" then return end
-    for _, it in ipairs(items) do
-      if type(it) == "string" then
-        nodes = nodes + 1
-        local p = it
-        if root ~= "." and it:sub(1, #root + 1) ~= root .. "/" then p = root .. "/" .. it end
-        local lower = p:lower()
-        if lower:match("%.png$") or lower:match("%.jpe?g$") or lower:match("%.bmp$") or lower:match("%.webp$") then
-          out[#out + 1] = p
-        elseif depth > 0 then
-          local ok2, sub = pcall(listfiles, p)
-          if ok2 and type(sub) == "table" then walk(p, depth - 1) end
+    if ok and type(items) == "table" then
+      for _, it in ipairs(items) do
+        if nodes >= 4000 then break end
+        if type(it) == "string" then
+          nodes = nodes + 1
+          local p = it
+          if root ~= "." and it:sub(1, #root + 1) ~= root .. "/" then p = root .. "/" .. it end
+          local lower = p:lower()
+          if lower:match("%.png$") or lower:match("%.jpe?g$") or lower:match("%.bmp$") or lower:match("%.webp$") then
+            out[#out + 1] = p
+          elseif depth < 3 then
+            queue[#queue + 1] = { path = p, depth = depth + 1 }
+          end
         end
       end
     end
   end
-  walk(".", 3)
   drawScanCache = out
   return out
 end
@@ -7999,7 +8003,13 @@ local function DrawDoRead()
             end
           end
         end
-        if found then tryPath(found) end
+        if found then
+        if not tryPath(found) then
+          tryPath("Delta/Workspace/" .. found)
+          tryPath("/storage/emulated/0/Delta/Workspace/" .. found)
+          tryPath("/sdcard/Delta/Workspace/" .. found)
+        end
+      end
       end
       if not data then
         local images = DrawScanImages()
