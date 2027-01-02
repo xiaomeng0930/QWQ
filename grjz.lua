@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.7"
+local SCRIPT_VERSION = "4.40.8"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -2624,6 +2624,10 @@ local function StopPiano()
     KillPianoVoice(pianoVoices[i], true)
   end
 end
+local function PianoSeatedNow()
+  local ok, v = pcall(function() return player:GetAttribute("PianoPerforming") == true end)
+  return ok and v == true
+end
 local function FindPianoEnv()
   local pg = player:FindFirstChild("PlayerGui")
   local gui = pg and pg:FindFirstChild("PianoGui")
@@ -2638,16 +2642,20 @@ local function FindPianoEnv()
   -- 新版钢琴（PianoGui.Main 拆成 Keyboard/PianoView/PianoVoices/PianoPresentation）：没有 PlayNoteClient 全局
   local connector = workspace:FindFirstChild("GlobalPianoConnector")
   if not connector then return nil end
-  local performing = false
-  pcall(function() performing = player:GetAttribute("PianoPerforming") == true end)
-  return {
-    PlayingEnabled = performing,
+  local env = {
     SoundFolder = gui:FindFirstChild("SoundFolder", true) or gui,
     LocalSounds = { "78413131279275" },
     Connector = connector,
     PlayFlag = true,
     HighlightPianoKey = nil,
   }
+  -- PlayingEnabled 必须实时判断（之前是开局时拍下的快照，导致下椅子后播放循环还以为在弹）
+  return setmetatable(env, {
+    __index = function(_, k)
+      if k == "PlayingEnabled" then return PianoSeatedNow() end
+      return nil
+    end,
+  })
 end
 local pianoHideKeys = true
 local pianoShowRange = true
@@ -3339,6 +3347,7 @@ local function MakeMclPlayer(env)
   local soundService = game:GetService("SoundService")
   local group = soundService:FindFirstChild("PianoSoundGroup")
   return function(rawNote, vel, hold)
+    if env and env.PlayingEnabled ~= true then return end
     local n = math.floor(rawNote + 0.5)
     if n < 1 then n = 1 elseif n > 61 then n = 61 end
     local i12 = (n - 1) % 12 + 1
@@ -6333,6 +6342,18 @@ end
     pianoPlaying = true
     pianoToken = pianoToken + 1
     local token = pianoToken
+    task.spawn(function()
+      while pianoPlaying and pianoToken == token and IsRunActive() do
+        if env.PlayingEnabled ~= true then
+          StopPiano()
+          ClearPlaying()
+          UpdateNowBar()
+          setStatus("已离开钢琴，停止")
+          return
+        end
+        task.wait(0.15)
+      end
+    end)
     local last = events[#events]
     local totalDur = math.max(0, (tonumber(last[1]) or 0) + (tonumber(last[2]) or 0))
     local titleText = "[" .. SourceLabel(rec) .. "] " .. rec.title
