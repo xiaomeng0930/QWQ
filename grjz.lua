@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.37.0"
+local SCRIPT_VERSION = "4.38.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12752,36 +12752,80 @@ do
     local function GrjzAttachMark(p)
       local char = p.Character
       if not char then return end
+      local hrp = char:FindFirstChild("HumanoidRootPart")
+      if not hrp then return end
       if char:FindFirstChild("GrjzMarkHL") then return end
-      local head = char:FindFirstChild("Head")
-      if not head then return end
       local hl = Instance.new("Highlight")
       hl.Name = "GrjzMarkHL"
       hl.Adornee = char
-      hl.FillColor = Color3.fromRGB(0, 255, 170)
-      hl.FillTransparency = 0.82
-      hl.OutlineColor = Color3.fromRGB(0, 255, 170)
-      hl.OutlineSize = 2
+      hl.FillColor = Color3.fromRGB(255, 105, 210)
+      hl.FillTransparency = 1
+      hl.OutlineColor = Color3.fromRGB(255, 105, 210)
+      hl.OutlineSize = 3
       hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
       hl.Parent = char
-      local bill = Instance.new("BillboardGui")
-      bill.Name = "GrjzMarkTag"
-      bill.Adornee = head
-      bill.Size = UDim2.fromOffset(110, 24)
-      bill.StudsOffset = Vector3.new(0, 2.6, 0)
-      bill.AlwaysOnTop = true
-      bill.MaxDistance = 250
-      bill.Parent = head
-      local lbl = Instance.new("TextLabel")
-      lbl.Size = UDim2.fromScale(1, 1)
-      lbl.BackgroundTransparency = 1
-      lbl.Font = Enum.Font.GothamBold
-      lbl.TextSize = 14
-      lbl.TextColor3 = Color3.fromRGB(0, 255, 170)
-      lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
-      lbl.TextStrokeTransparency = 0
-      lbl.Text = "★ 脚本用户"
-      lbl.Parent = bill
+
+      local ring = Instance.new("BillboardGui")
+      ring.Name = "GrjzMarkFX"
+      ring.Adornee = hrp
+      ring.Size = UDim2.fromOffset(84, 84)
+      ring.StudsOffset = Vector3.new(0, -2.85, 0)
+      ring.AlwaysOnTop = true
+      ring.MaxDistance = 300
+      ring.Parent = hrp
+
+      local spin = Instance.new("Frame")
+      spin.Name = "Spin"
+      spin.AnchorPoint = Vector2.new(0.5, 0.5)
+      spin.Position = UDim2.fromScale(0.5, 0.5)
+      spin.Size = UDim2.fromScale(1, 1)
+      spin.BackgroundTransparency = 1
+      spin.Parent = ring
+
+      local ringOuter = Instance.new("Frame")
+      ringOuter.Name = "RingOuter"
+      ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+      ringOuter.Position = UDim2.fromScale(0.5, 0.5)
+      ringOuter.Size = UDim2.fromScale(0.82, 0.82)
+      ringOuter.BackgroundTransparency = 1
+      ringOuter.Parent = spin
+      local oc = Instance.new("UICorner")
+      oc.CornerRadius = UDim.new(1, 0)
+      oc.Parent = ringOuter
+      local stroke = Instance.new("UIStroke")
+      stroke.Name = "Stroke"
+      stroke.Thickness = 1.5
+      stroke.Color = Color3.fromRGB(255, 105, 210)
+      stroke.Transparency = 0.15
+      stroke.Parent = ringOuter
+
+      for i = 0, 2 do
+        local dot = Instance.new("Frame")
+        dot.Name = "Dot" .. i
+        dot.AnchorPoint = Vector2.new(0.5, 0.5)
+        dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
+        dot.BorderSizePixel = 0
+        dot.Size = UDim2.fromOffset(7, 7)
+        local a = (i / 3) * math.pi * 2
+        dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
+        dot.Parent = spin
+        local dc = Instance.new("UICorner")
+        dc.CornerRadius = UDim.new(1, 0)
+        dc.Parent = dot
+      end
+
+      local core = Instance.new("Frame")
+      core.Name = "Core"
+      core.AnchorPoint = Vector2.new(0.5, 0.5)
+      core.Position = UDim2.fromScale(0.5, 0.5)
+      core.Rotation = 45
+      core.Size = UDim2.fromOffset(9, 9)
+      core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
+      core.BorderSizePixel = 0
+      core.Parent = ring
+      local cc = Instance.new("UICorner")
+      cc.CornerRadius = UDim.new(0, 2)
+      cc.Parent = core
     end
 
     local function GrjzRefreshMarks()
@@ -12790,8 +12834,13 @@ do
         if p and p ~= player then
           if not grjzNotified[uid] then
             grjzNotified[uid] = true
+            local cnt = 0
+            for _, v in pairs(Players:GetPlayers()) do
+              if v ~= player and grjzMarked[v.UserId] then cnt = cnt + 1 end
+            end
+            if cnt < 1 then cnt = 1 end
             pcall(function()
-              WindUI:Notify({ Title = "脚本用户", Content = tostring(p.DisplayName) .. " 也开着国人捐赠HUB", Duration = 3 })
+              WindUI:Notify({ Title = "同行", Content = "检测到 " .. tostring(cnt) .. " 个脚本用户", Duration = 2 })
             end)
           end
           pcall(GrjzAttachMark, p)
@@ -12834,12 +12883,39 @@ do
       end
     end)
 
+    task.spawn(function()
+      local t = 0
+      while IsRunActive() do
+        t = t + 0.05
+        for uid, _ in pairs(grjzMarked) do
+          local p = Players:GetPlayerByUserId(uid)
+          local char = p and p ~= player and p.Character
+          local hrp = char and char:FindFirstChild("HumanoidRootPart")
+          local fx = hrp and hrp:FindFirstChild("GrjzMarkFX")
+          if fx then
+            local spin = fx:FindFirstChild("Spin")
+            if spin then spin.Rotation = (t * 120) % 360 end
+            local ro = spin and spin:FindFirstChild("RingOuter")
+            local st = ro and ro:FindFirstChild("Stroke")
+            if st then st.Transparency = 0.5 + 0.35 * math.sin(t * 4) end
+            local hl = char:FindFirstChild("GrjzMarkHL")
+            if hl then
+              local k = 0.5 + 0.5 * math.sin(t * 2.4)
+              hl.OutlineColor = Color3.fromRGB(math.floor(120 + 135 * k), math.floor(255 - 150 * k), math.floor(240 - 30 * k))
+              hl.FillTransparency = 1
+            end
+          end
+        end
+        task.wait(0.05)
+      end
+    end)
+
     TrackCleanup(function()
       for _, p in ipairs(Players:GetPlayers()) do
         local char = p.Character
         if char then
           for _, d in ipairs(char:GetDescendants()) do
-            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" then
+            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkFX" then
               pcall(function() d:Destroy() end)
             end
           end
