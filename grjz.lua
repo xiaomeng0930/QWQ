@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.4"
+local SCRIPT_VERSION = "4.40.5"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -13353,35 +13353,6 @@ if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handh
     end
   })
 
-  DevTab:Section({ Title = "同行检测（调试）" })
-  DevTab:Button({
-    Title = "立即刷新同行并写报告",
-    Callback = function()
-      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceForcePoll or nil
-      if not fn then DevNotify("同行", "未加载同行检测"); return end
-      local ok, rep = pcall(fn)
-      DevCopy(ok and rep or ("出错: " .. tostring(rep)))
-      DevNotify("同行", ok and "报告已写剪贴板" or "执行出错")
-    end
-  })
-  DevTab:Button({
-    Title = "强制给其他玩家挂标记（测绘制）",
-    Callback = function()
-      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceForceMarkAll or nil
-      if not fn then DevNotify("同行", "未加载同行检测"); return end
-      local ok, rep = pcall(fn)
-      DevCopy(ok and rep or ("出错: " .. tostring(rep)))
-      DevNotify("同行", ok and "已强制挂标记" or "执行出错")
-    end
-  })
-  DevTab:Button({
-    Title = "清除所有同行标记",
-    Callback = function()
-      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceClear or nil
-      if fn then pcall(fn) end
-      DevNotify("同行", "已清除")
-    end
-  })
 end
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
