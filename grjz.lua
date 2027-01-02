@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.38.0"
+local SCRIPT_VERSION = "4.40.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12923,6 +12923,369 @@ do
       end
     end)
   end
+end
+-- ===== 开发者调试（双判断：仅 handheld101 + UserId 7483594265 可见，其他人不生成该页） =====
+if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handheld101" then
+  local DevTab = Window:Tab({ Title = "开发者调试", Icon = "bug" })
+
+  local function DevCopy(txt)
+    if type(setrbxclipboard) == "function" and pcall(setrbxclipboard, txt) then return true end
+    if type(toclipboard) == "function" and pcall(toclipboard, txt) then return true end
+    if type(setclipboard) == "function" and pcall(setclipboard, txt) then return true end
+    if type(writefile) == "function" then pcall(writefile, "grjz_dev_diag.txt", txt) end
+    return false
+  end
+
+  local function DevNotify(t, c)
+    pcall(function() WindUI:Notify({ Title = t, Content = c, Duration = 3 }) end)
+  end
+
+  local function DevHRP()
+    local ch = player.Character
+    local h = ch and ch:FindFirstChild("HumanoidRootPart")
+    if h and h:IsA("BasePart") then return h end
+    return nil
+  end
+
+  local function DevHum()
+    local ch = player.Character
+    local h = ch and ch:FindFirstChildOfClass("Humanoid")
+    if h and h.Health > 0 then return h end
+    return nil
+  end
+
+  local function DevAttrs(inst)
+    local parts = {}
+    local ok, a = pcall(function() return inst:GetAttributes() end)
+    if ok and type(a) == "table" then
+      for k, v in pairs(a) do
+        local sv = tostring(v)
+        if #sv > 30 then sv = sv:sub(1, 30) .. "…" end
+        parts[#parts + 1] = tostring(k) .. "=" .. sv
+      end
+      table.sort(parts)
+    end
+    return table.concat(parts, " ")
+  end
+
+  local function DevFindSafe()
+    local area = workspace:FindFirstChild("MinigameArea")
+    if not area then return nil end
+    for _, d in ipairs(area:GetDescendants()) do
+      if d.Name == "Safe" and d:IsA("BasePart") then return d end
+    end
+    return nil
+  end
+
+  local function DevZigRemote()
+    local ok, r = pcall(function()
+      return game:GetService("ReplicatedStorage").DataRemotes.ZombieSiegeRemotes.Action
+    end)
+    if ok then return r end
+    return nil
+  end
+
+  local function DevZombiesFolder()
+    local ok, res = pcall(function()
+      local root = workspace:FindFirstChild("ActiveZombieSiege")
+      if root then
+        local z = root:FindFirstChild("Zombies", true)
+        if z then return z end
+      end
+      return nil
+    end)
+    if ok then return res end
+    return nil
+  end
+
+  local function DevScanZombies(origin)
+    local folder = DevZombiesFolder()
+    local out = {}
+    if not folder then return out end
+    for _, m in ipairs(folder:GetChildren()) do
+      if m:IsA("Model") then
+        local hum = m:FindFirstChildOfClass("Humanoid")
+        local hrp = m:FindFirstChild("HumanoidRootPart")
+        if hum and hrp and hrp:IsA("BasePart") and hum.Health > 0 then
+          out[#out + 1] = { model = m, hrp = hrp, hum = hum, health = hum.Health, maxHealth = hum.MaxHealth, name = m.Name, dist = origin and (hrp.Position - origin).Magnitude or 0 }
+        end
+      end
+    end
+    table.sort(out, function(a, b) return a.dist < b.dist end)
+    return out
+  end
+
+  local function DevFindTool(pickFn)
+    local ch = player.Character
+    if ch then
+      for _, t in ipairs(ch:GetChildren()) do
+        if pickFn(t) then return t end
+      end
+    end
+    local bp = player:FindFirstChildOfClass("Backpack")
+    if bp then
+      for _, t in ipairs(bp:GetChildren()) do
+        if pickFn(t) then return t end
+      end
+    end
+    return nil
+  end
+
+  local function DevSabrePick(t)
+    if not (t:IsA("Tool") and t:GetAttribute("ZombieSiegeRoundId") ~= nil) then return false end
+    local nm = string.lower(t.Name)
+    if string.find(nm, "sabre", 1, true) or string.find(nm, "saber", 1, true) then return true end
+    return t:GetAttribute("ZombieSiegeWeapon") ~= "Musket"
+  end
+
+  local function DevMusketPick(t)
+    if not (t:IsA("Tool") and t:GetAttribute("ZombieSiegeRoundId") ~= nil) then return false end
+    return t:GetAttribute("ZombieSiegeWeapon") == "Musket" or string.find(string.lower(t.Name), "musket", 1, true) ~= nil
+  end
+
+  local function DevEquip(tool)
+    local ch = player.Character
+    local hum = DevHum()
+    if not (ch and hum and tool) then return nil end
+    if tool.Parent == ch then return tool end
+    if tool.Parent ~= player:FindFirstChildOfClass("Backpack") then return nil end
+    pcall(function() hum:EquipTool(tool) end)
+    if tool.Parent ~= ch then pcall(function() tool.Parent = ch end) end
+    if tool.Parent == ch then return tool end
+    return nil
+  end
+
+  local function DevFireTouch(hrp, part)
+    local ft = type(firetouchinterest) == "function" and firetouchinterest or nil
+    if not ft and type(getgenv) == "function" then
+      local g = getgenv()
+      if type(g) == "table" and type(g.firetouchinterest) == "function" then ft = g.firetouchinterest end
+    end
+    if not ft then return false end
+    pcall(ft, hrp, part, 0)
+    task.wait(0.02)
+    pcall(ft, hrp, part, 1)
+    return true
+  end
+
+  DevTab:Section({ Title = "123木头人" })
+  local squidAuto = false
+  DevTab:Button({
+    Title = "触发Safe一次（看会不会瞬移）",
+    Callback = function()
+      task.spawn(function()
+        local safe = DevFindSafe()
+        local hrp = DevHRP()
+        if not (safe and hrp) then DevNotify("木头人", safe and "没角色" or "没找到Safe"); return end
+        local before = hrp.Position
+        if not DevFireTouch(hrp, safe) then DevNotify("木头人", "没有 firetouchinterest"); return end
+        task.wait(0.5)
+        local hrp2 = DevHRP()
+        if not hrp2 then
+          DevNotify("木头人", "触发了：角色消失/重生")
+          DevCopy("触发结果: 角色消失/重生")
+        elseif (hrp2.Position - before).Magnitude > 2 then
+          DevNotify("木头人", string.format("触发了：瞬移 %.0f 格", (hrp2.Position - before).Magnitude))
+          DevCopy(string.format("触发结果: 瞬移 %.0f 格", (hrp2.Position - before).Magnitude))
+        else
+          DevNotify("木头人", "触发了：无变化")
+        end
+      end)
+    end
+  })
+  DevTab:Toggle({
+    Title = "木头人自动连发Safe（0.8秒）",
+    Default = false,
+    Callback = function(on)
+      squidAuto = on
+      if not on then return end
+      task.spawn(function()
+        local base = DevHRP() and DevHRP().Position
+        local n = 0
+        while squidAuto and IsRunActive() do
+          local safe = DevFindSafe()
+          local hrp = DevHRP()
+          if not (safe and hrp) then break end
+          DevFireTouch(hrp, safe)
+          n = n + 1
+          local h2 = DevHRP()
+          if h2 and base and (h2.Position - base).Magnitude > 2 then
+            DevNotify("木头人", string.format("第%d次后瞬移 %.0f 格", n, (h2.Position - base).Magnitude))
+            DevCopy(string.format("连发第%d次后瞬移 %.0f 格", n, (h2.Position - base).Magnitude))
+            squidAuto = false
+            break
+          end
+          if not h2 then
+            DevNotify("木头人", "角色没了，停止")
+            squidAuto = false
+            break
+          end
+          task.wait(0.8)
+        end
+      end)
+    end,
+  })
+  DevTab:Button({
+    Title = "木头人Safe诊断（写剪贴板）",
+    Callback = function()
+      local out = {}
+      local safe = DevFindSafe()
+      local hrp = DevHRP()
+      out[#out + 1] = "== 木头人Safe诊断 =="
+      if safe then
+        out[#out + 1] = "path=" .. safe:GetFullName()
+        out[#out + 1] = "TouchInterest=" .. tostring(safe:FindFirstChild("TouchInterest") ~= nil)
+        local a = DevAttrs(safe)
+        out[#out + 1] = "attrs=" .. (a ~= "" and a or "(无)")
+        if hrp then out[#out + 1] = "距离=" .. string.format("%.1f", (hrp.Position - safe.Position).Magnitude) end
+      else
+        out[#out + 1] = "没找到Safe"
+      end
+      DevCopy(table.concat(out, "\n"))
+      DevNotify("木头人", "诊断已写剪贴板")
+    end
+  })
+
+  DevTab:Section({ Title = "僵尸围城" })
+  local auraOn, footOn, gunOn, gunForce = false, false, false, false
+
+  local function DevZombieDiag()
+    local out = {}
+    local function add(s) out[#out + 1] = tostring(s) end
+    add("== 僵尸围城诊断 ==")
+    local sabre = DevFindTool(DevSabrePick)
+    local musket = DevFindTool(DevMusketPick)
+    add("Sabre=" .. (sabre and (sabre.Name .. " {" .. DevAttrs(sabre) .. "}") or "无"))
+    add("Musket=" .. (musket and (musket.Name .. " {" .. DevAttrs(musket) .. "}") or "无"))
+    local zf = DevZombiesFolder()
+    add("Zombies=" .. (zf and zf:GetFullName() or "没找到"))
+    local hrp = DevHRP()
+    local list = DevScanZombies(hrp and hrp.Position)
+    add("僵尸数=" .. #list)
+    for i, z in ipairs(list) do
+      if i > 15 then add("...(截断)"); break end
+      add(string.format("  %s HP %.0f/%.0f 距离%.0f", z.name, z.health, z.maxHealth, z.dist))
+    end
+    DevCopy(table.concat(out, "\n"))
+    DevNotify("僵尸围城", "诊断已写剪贴板")
+  end
+
+  local function DevZombieTick()
+    local remote = DevZigRemote()
+    if not remote then return end
+    local hrp, hum = DevHRP(), DevHum()
+    if not (hrp and hum) then return end
+    local list = DevScanZombies(hrp.Position)
+    if auraOn then
+      local tool = DevEquip(DevFindTool(DevSabrePick))
+      local rid = tool and tool:GetAttribute("ZombieSiegeRoundId")
+      if tool and rid then
+        local n = 0
+        for _, z in ipairs(list) do
+          if n >= 10 then break end
+          if z.dist <= 100 then
+            pcall(function() remote:FireServer("Attack", rid, tool, z.hrp.Position) end)
+            n = n + 1
+            task.wait(0.03)
+          end
+        end
+      end
+    end
+    if footOn then
+      local tool = DevEquip(DevFindTool(DevSabrePick))
+      local rid = tool and tool:GetAttribute("ZombieSiegeRoundId")
+      if tool and rid then
+        pcall(function() remote:FireServer("Attack", rid, tool, hrp.Position) end)
+      end
+    end
+    if gunOn then
+      local tool = DevEquip(DevFindTool(DevMusketPick))
+      local rid = tool and tool:GetAttribute("ZombieSiegeRoundId")
+      if tool and rid then
+        if gunForce then
+          pcall(function()
+            if tool:GetAttribute("Loaded") ~= true then tool:SetAttribute("Loaded", true) end
+            if tool:GetAttribute("ReloadAt") ~= nil then tool:SetAttribute("ReloadAt", nil) end
+          end)
+        end
+        local loaded = tool:GetAttribute("Loaded") == true
+        if (not gunForce) and not loaded then
+          pcall(function() remote:FireServer("Reload", rid, tool) end)
+        else
+          local z = list[1]
+          if z then pcall(function() remote:FireServer("Attack", rid, tool, z.hrp.Position) end) end
+        end
+      end
+    end
+  end
+
+  task.spawn(function()
+    while IsRunActive() do
+      if auraOn or footOn or gunOn then
+        pcall(DevZombieTick)
+      end
+      task.wait(0.2)
+    end
+  end)
+
+  DevTab:Toggle({ Title = "刀：光环（Attack 落点=附近僵尸）", Default = false, Callback = function(v) auraOn = v end })
+  DevTab:Toggle({ Title = "刀：落点=自己脚下", Default = false, Callback = function(v) footOn = v end })
+  DevTab:Toggle({ Title = "枪：连发（自动装弹）", Default = false, Callback = function(v) gunOn = v end })
+  DevTab:Toggle({ Title = "枪：强塞Loaded（本地改属性）", Default = false, Callback = function(v) gunForce = v end })
+  DevTab:Button({ Title = "僵尸围城诊断（写剪贴板）", Callback = DevZombieDiag })
+
+  DevTab:Section({ Title = "跳绳" })
+  DevTab:Button({
+    Title = "跳绳结构探针（写剪贴板）",
+    Callback = function()
+      local out = {}
+      local function add(s) out[#out + 1] = tostring(s) end
+      local KEY = { "Jump", "Rope", "绳", "Skip" }
+      local function hit(n)
+        for i = 1, #KEY do
+          if string.find(n, KEY[i], 1, true) then return true end
+        end
+        return false
+      end
+      add("== 跳绳探针 " .. os.date("%H:%M:%S") .. " ==")
+      local cnt = 0
+      for _, d in ipairs(workspace:GetDescendants()) do
+        if cnt >= 150 then break end
+        local nm = d.Name
+        local key = hit(nm) or (d:IsA("BasePart") and (nm == "Safe" or string.find(nm, "Goal", 1, true) or string.find(nm, "Finish", 1, true) or string.find(nm, "Trigger", 1, true) or string.find(nm, "终点", 1, true) or string.find(nm, "起点", 1, true)))
+        if key then
+          cnt = cnt + 1
+          local s = d:GetFullName() .. " [" .. d.ClassName .. "]"
+          if d:IsA("BasePart") then
+            s = s .. string.format(" pos=%.1f,%.1f,%.1f sz=%.1f,%.1f,%.1f tr=%.2f ct=%s cc=%s tt=%s",
+              d.Position.X, d.Position.Y, d.Position.Z, d.Size.X, d.Size.Y, d.Size.Z, d.Transparency,
+              tostring(d.CanTouch), tostring(d.CanCollide), tostring(d:FindFirstChildWhichIsA("TouchTransmitter") ~= nil))
+          end
+          local a = DevAttrs(d)
+          if a ~= "" then s = s .. " {" .. a .. "}" end
+          add(s)
+        end
+      end
+      add("命中 " .. cnt .. " 个")
+      local rsc = 0
+      for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+        if rsc < 30 and hit(d.Name) then rsc = rsc + 1; add("RS: " .. d:GetFullName() .. " [" .. d.ClassName .. "]") end
+      end
+      local pg = player:FindFirstChild("PlayerGui")
+      if pg then
+        local n = 0
+        for _, g in ipairs(pg:GetDescendants()) do
+          if n >= 40 then break end
+          if (g:IsA("TextLabel") or g:IsA("TextButton")) and g.Visible then
+            local tx = tostring(g.Text or ""):gsub("%s+", " ")
+            if #tx > 0 then n = n + 1; add("GUI: " .. tx:sub(1, 50)) end
+          end
+        end
+      end
+      DevCopy(table.concat(out, "\n"))
+      DevNotify("跳绳", "探针已写剪贴板")
+    end
+  })
 end
 local SettingsTab = Window:Tab({ Title = "设置", Icon = "settings" })
 SettingsStore.Slider = SettingsTab:Slider({
