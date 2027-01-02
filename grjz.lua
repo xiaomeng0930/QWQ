@@ -9623,16 +9623,69 @@ function ObbyCooldownReader.ReadStates(forceRefresh)
   end
   return states
 end
+local obbyRegionCenter = {
+  LongWalk = Vector3.new(-448, 481, -666),
+  EazyObby = Vector3.new(-451, 484, -633),
+  HardObby = Vector3.new(-439, 484, -600),
+  InsaneObby = Vector3.new(-395, 485, -560),
+  GlassBridgeChallenge = Vector3.new(-330, 485, -548),
+}
+local function requestObbyStream(pos, timeout)
+  if not pos then return end
+  pcall(function()
+    if Workspace.StreamingEnabled then
+      Workspace:RequestStreamAroundAsync(pos, timeout or 20)
+    end
+  end)
+end
 local function claimObbyReward(obbyRegionName)
   if not IsRunActive() then return end
   local char = player.Character
   if not char then return end
   local hrp = char:FindFirstChild("HumanoidRootPart")
   if not hrp then return end
+  local regionPos = obbyRegionCenter[obbyRegionName]
+  -- 先等区域地图流式加载出来（低配机加载慢会弹官方 Gameplay Paused，直接找会找不到被跳过）
+  local targetRegion = nil
+  do
+    local area = Workspace:FindFirstChild("ObbyArea")
+    targetRegion = area and area:FindFirstChild(obbyRegionName) or nil
+    if not targetRegion then
+      requestObbyStream(regionPos, 20)
+      local t0 = os.clock()
+      while IsRunActive() and os.clock() - t0 < 30 do
+        task.wait(0.25)
+        area = Workspace:FindFirstChild("ObbyArea")
+        targetRegion = area and area:FindFirstChild(obbyRegionName) or nil
+        if targetRegion then break end
+      end
+    end
+  end
+  if not targetRegion then return WindUI:Notify({ Title = "提示", Content = "地图未加载，请先传送到起点", Duration = 3 }) end
   local area = Workspace:FindFirstChild("ObbyArea")
   if not area then return end
-  local targetRegion = area:FindFirstChild(obbyRegionName)
-  if not targetRegion then return WindUI:Notify({ Title = "提示", Content = "地图未加载，请先传送到起点", Duration = 3 }) end
+  -- 找奖励板，没加载出来就请求流式加载再等
+  local function findPad()
+    local padModel = targetRegion:FindFirstChild("ThreePointRewardPad")
+    local pad = padModel and padModel:FindFirstChild("RewardPad") or nil
+    if not pad then
+      for _, obj in ipairs(targetRegion:GetDescendants()) do
+        if obj:IsA("BasePart") and string.find(obj.Name, "RewardPad") then pad = obj break end
+      end
+    end
+    return pad
+  end
+  local targetPad = findPad()
+  if not targetPad then
+    requestObbyStream(regionPos, 20)
+    local t0 = os.clock()
+    while IsRunActive() and os.clock() - t0 < 30 do
+      task.wait(0.25)
+      targetPad = findPad()
+      if targetPad then break end
+    end
+  end
+  if not targetPad then return WindUI:Notify({ Title = "提示", Content = "未找到终点版", Duration = 3 }) end
   local startZone = targetRegion:FindFirstChild("StartZone") or targetRegion:FindFirstChild("StartPart")
   if startZone then
     local startPart = startZone:IsA("BasePart") and startZone or startZone:FindFirstChildWhichIsA("BasePart", true)
@@ -9664,19 +9717,12 @@ local function claimObbyReward(obbyRegionName)
     end
     if not roadPos then return WindUI:Notify({ Title = "提示", Content = "无法获取直路位置", Duration = 3 }) end
     hrp.CFrame = CFrame.new(roadPos + Vector3.new(0, 3, 0))
+    requestObbyStream(roadPos, 15)
     task.wait(0.9)
   end
   if not IsRunActive() then return end
-  local targetPad = nil
-  local padModel = targetRegion:FindFirstChild("ThreePointRewardPad")
-  if padModel then targetPad = padModel:FindFirstChild("RewardPad") end
-  if not targetPad then
-    for _, obj in ipairs(targetRegion:GetDescendants()) do
-      if obj:IsA("BasePart") and string.find(obj.Name, "RewardPad") then targetPad = obj break end
-    end
-  end
-  if not targetPad then return WindUI:Notify({ Title = "提示", Content = "未找到终点版", Duration = 3 }) end
   hrp.CFrame = CFrame.new(targetPad.Position + Vector3.new(0, 3, 0))
+  requestObbyStream(targetPad.Position, 20)
   task.wait(0.45)
   if not IsRunActive() then return end
   local ptsBeforePad = ReadCurrentPoints()
@@ -9711,7 +9757,8 @@ local function claimObbyReward(obbyRegionName)
       Vector3.new(amp, 0, -amp),
       Vector3.new(0, 0, 0),
     }
-    local walkDeadline = os.clock() + 15
+    -- 加载暂停时角色走不动，MoveTo 会一直等；这里不设短超时，一直绕到触发为止（120 秒保险）
+    local walkDeadline = os.clock() + 120
     while IsRunActive() and os.clock() < walkDeadline and not padTriggered() do
       for _, off in ipairs(walkOffsets) do
         if not IsRunActive() or padTriggered() or os.clock() >= walkDeadline then break end
