@@ -9742,10 +9742,20 @@ local function claimObbyReward(obbyRegionName)
     return false
   end
   local hum = char:FindFirstChildOfClass("Humanoid")
-  if hum and hum.Health > 0 and not padTriggered() then
+  local padPos = targetPad.Position
+  local padReach = math.max(targetPad.Size.X, targetPad.Size.Z) * 0.5 + 4
+  local function leftPad()
+    -- 触发器一碰终点板子就会把角色传送回出生点（成功与否都传）；离开板面就立刻停走，不能在出生点继续走
+    local p = hrp.Position
+    local dx, dz, dy = p.X - padPos.X, p.Z - padPos.Z, p.Y - padPos.Y
+    if dx * dx + dz * dz > padReach * padReach then return true end
+    if dy > 25 or dy < -25 then return true end
+    return false
+  end
+  if hum and hum.Health > 0 and not padTriggered() and not leftPad() then
     local padSize = targetPad.Size
     local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.2, 0.3, 1.2)
-    local cx, cz, cy = targetPad.Position.X, targetPad.Position.Z, targetPad.Position.Y
+    local cx, cz, cy = padPos.X, padPos.Z, padPos.Y
     local walkOffsets = {
       Vector3.new(amp, 0, 0),
       Vector3.new(amp, 0, amp),
@@ -9757,17 +9767,17 @@ local function claimObbyReward(obbyRegionName)
       Vector3.new(amp, 0, -amp),
       Vector3.new(0, 0, 0),
     }
-    -- 加载暂停时角色走不动，MoveTo 会一直等；这里不设短超时，一直绕到触发为止（120 秒保险）
+    -- 加载暂停时角色走不动，MoveTo 会一直等；一直绕到触发或者被传回出生点（leftPad）为止（120 秒保险）
     local walkDeadline = os.clock() + 120
-    while IsRunActive() and os.clock() < walkDeadline and not padTriggered() do
+    while IsRunActive() and os.clock() < walkDeadline and not padTriggered() and not leftPad() do
       for _, off in ipairs(walkOffsets) do
-        if not IsRunActive() or padTriggered() or os.clock() >= walkDeadline then break end
+        if not IsRunActive() or padTriggered() or leftPad() or os.clock() >= walkDeadline then break end
         local goal = Vector3.new(cx + off.X, cy, cz + off.Z)
         pcall(function() hum:MoveTo(goal) end)
         local t0 = os.clock()
         while os.clock() - t0 < 0.8 do
           task.wait(0.05)
-          if not IsRunActive() or padTriggered() then break end
+          if not IsRunActive() or padTriggered() or leftPad() then break end
           local dx, dz = hrp.Position.X - goal.X, hrp.Position.Z - goal.Z
           if dx * dx + dz * dz < 0.09 then break end
         end
