@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.2"
+local SCRIPT_VERSION = "4.40.3"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12754,104 +12754,81 @@ do
     local function GrjzAttachMark(p)
       local char = p.Character
       if not char then return end
-      local hrp = char:FindFirstChild("HumanoidRootPart")
-      if not hrp then return end
-      if not char:FindFirstChild("GrjzMarkHL") then
-        local ok1, err1 = pcall(function()
-          local hl = Instance.new("Highlight")
-          hl.Name = "GrjzMarkHL"
-          hl.Adornee = char
-          hl.FillColor = Color3.fromRGB(255, 105, 210)
-          hl.FillTransparency = 1
-          hl.OutlineColor = Color3.fromRGB(255, 105, 210)
-          hl.OutlineSize = 3
-          pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
-          hl.Parent = char
-        end)
-        if not ok1 then GrjzMarkErr = "HL:" .. tostring(err1) end
-      end
+      local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+      if not head then return end
+      if char:FindFirstChild("GrjzMarkName", true) then return end
+      local nm = p.DisplayName
+      if type(nm) ~= "string" or nm == "" then nm = p.Name end
+      local ok1, err1 = pcall(function()
+        local gui = Instance.new("BillboardGui")
+        gui.Name = "GrjzMarkName"
+        gui.Adornee = head
+        gui.Size = UDim2.fromOffset(180, 46)
+        if head.Name == "Head" then
+          gui.StudsOffset = Vector3.new(0, 2.0, 0)
+        else
+          gui.StudsOffset = Vector3.new(0, 3.6, 0)
+        end
+        gui.AlwaysOnTop = true
+        gui.MaxDistance = 400
+        gui.LightInfluence = 0
+        gui.Parent = head
 
-      if not hrp:FindFirstChild("GrjzMarkFX") then
-        local ok2, err2 = pcall(function()
-          local ring = Instance.new("BillboardGui")
-          ring.Name = "GrjzMarkFX"
-          ring.Adornee = hrp
-          ring.Size = UDim2.fromOffset(84, 84)
-          ring.StudsOffset = Vector3.new(0, -2.85, 0)
-          ring.AlwaysOnTop = true
-          ring.MaxDistance = 300
-          ring.Parent = hrp
+        local lbl = Instance.new("TextLabel")
+        lbl.Name = "NameText"
+        lbl.BackgroundTransparency = 1
+        lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+        lbl.Position = UDim2.fromScale(0.5, 0.42)
+        lbl.Size = UDim2.fromScale(1, 0.62)
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.Text = nm
+        lbl.TextScaled = true
+        lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        lbl.Parent = gui
 
-          local spin = Instance.new("Frame")
-          spin.Name = "Spin"
-          spin.AnchorPoint = Vector2.new(0.5, 0.5)
-          spin.Position = UDim2.fromScale(0.5, 0.5)
-          spin.Size = UDim2.fromScale(1, 1)
-          spin.BackgroundTransparency = 1
-          spin.Parent = ring
+        local lim = Instance.new("UITextSizeConstraint")
+        lim.MaxTextSize = 22
+        lim.MinTextSize = 10
+        lim.Parent = lbl
 
-          local ringOuter = Instance.new("Frame")
-          ringOuter.Name = "RingOuter"
-          ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
-          ringOuter.Position = UDim2.fromScale(0.5, 0.5)
-          ringOuter.Size = UDim2.fromScale(0.82, 0.82)
-          ringOuter.BackgroundTransparency = 1
-          ringOuter.Parent = spin
-          local oc = Instance.new("UICorner")
-          oc.CornerRadius = UDim.new(1, 0)
-          oc.Parent = ringOuter
-          local stroke = Instance.new("UIStroke")
-          stroke.Name = "Stroke"
-          stroke.Thickness = 1.5
-          stroke.Color = Color3.fromRGB(255, 105, 210)
-          stroke.Transparency = 0.15
-          stroke.Parent = ringOuter
+        local grad = Instance.new("UIGradient")
+        grad.Name = "Flow"
+        grad.Color = ColorSequence.new({
+          ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 220)),
+          ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 240, 170)),
+          ColorSequenceKeypoint.new(0.7, Color3.fromRGB(120, 255, 240)),
+          ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 220)),
+        })
+        grad.Parent = lbl
 
-          for i = 0, 2 do
-            local dot = Instance.new("Frame")
-            dot.Name = "Dot" .. i
-            dot.AnchorPoint = Vector2.new(0.5, 0.5)
-            dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
-            dot.BorderSizePixel = 0
-            dot.Size = UDim2.fromOffset(7, 7)
-            local a = (i / 3) * math.pi * 2
-            dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
-            dot.Parent = spin
-            local dc = Instance.new("UICorner")
-            dc.CornerRadius = UDim.new(1, 0)
-            dc.Parent = dot
-          end
+        local stroke = Instance.new("UIStroke")
+        stroke.Name = "Outline"
+        stroke.Thickness = 1.6
+        stroke.Color = Color3.fromRGB(24, 10, 36)
+        stroke.Transparency = 0.05
+        stroke.Parent = lbl
 
-          local core = Instance.new("Frame")
-          core.Name = "Core"
-          core.AnchorPoint = Vector2.new(0.5, 0.5)
-          core.Position = UDim2.fromScale(0.5, 0.5)
-          core.Rotation = 45
-          core.Size = UDim2.fromOffset(9, 9)
-          core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
-          core.BorderSizePixel = 0
-          core.Parent = ring
-          local cc = Instance.new("UICorner")
-          cc.CornerRadius = UDim.new(0, 2)
-          cc.Parent = core
-        end)
-        if not ok2 then GrjzMarkErr = GrjzMarkErr .. " FX:" .. tostring(err2) end
-      end
+        local line = Instance.new("Frame")
+        line.Name = "Line"
+        line.AnchorPoint = Vector2.new(0.5, 0.5)
+        line.Position = UDim2.fromScale(0.5, 0.88)
+        line.Size = UDim2.new(0.62, 0, 0, 2)
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = Color3.fromRGB(255, 160, 230)
+        line.Parent = gui
 
-      if not hrp:FindFirstChild("GrjzMarkBox") then
-        local ok3, err3 = pcall(function()
-          local box = Instance.new("BoxHandleAdornment")
-          box.Name = "GrjzMarkBox"
-          box.Adornee = hrp
-          box.AlwaysOnTop = true
-          box.Size = Vector3.new(4.2, 5.8, 4.2)
-          box.Color3 = Color3.fromRGB(255, 105, 210)
-          box.Transparency = 0.72
-          box.ZIndex = 1
-          box.Parent = hrp
-        end)
-        if not ok3 then GrjzMarkErr = GrjzMarkErr .. " BOX:" .. tostring(err3) end
-      end
+        local lg = Instance.new("UIGradient")
+        lg.Color = ColorSequence.new({
+          ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 220)),
+          ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 240, 170)),
+          ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 255, 240)),
+        })
+        lg.Parent = line
+        local lc = Instance.new("UICorner")
+        lc.CornerRadius = UDim.new(1, 0)
+        lc.Parent = line
+      end)
+      if not ok1 then GrjzMarkErr = "NAME:" .. tostring(err1) end
     end
 
     local function GrjzRefreshMarks()
@@ -12936,25 +12913,13 @@ do
           local p = Players:GetPlayerByUserId(uid)
           local char = p and p ~= player and p.Character
           local hrp = char and char:FindFirstChild("HumanoidRootPart")
-          local fx = hrp and hrp:FindFirstChild("GrjzMarkFX")
-          if fx then
-            local spin = fx:FindFirstChild("Spin")
-            if spin then spin.Rotation = (t * 120) % 360 end
-            local ro = spin and spin:FindFirstChild("RingOuter")
-            local st = ro and ro:FindFirstChild("Stroke")
-            if st then st.Transparency = 0.5 + 0.35 * math.sin(t * 4) end
-          end
-          local hl = char and char:FindFirstChild("GrjzMarkHL")
-          if hl then
-            local k = 0.5 + 0.5 * math.sin(t * 2.4)
-            hl.OutlineColor = Color3.fromRGB(math.floor(120 + 135 * k), math.floor(255 - 150 * k), math.floor(240 - 30 * k))
-            hl.FillTransparency = 1
-          end
-          local box = hrp and hrp:FindFirstChild("GrjzMarkBox")
-          if box then
-            local kb = 0.5 + 0.5 * math.sin(t * 2.4)
-            box.Color3 = Color3.fromRGB(math.floor(120 + 135 * kb), math.floor(255 - 150 * kb), math.floor(240 - 30 * kb))
-            box.Transparency = 0.62 + 0.14 * kb
+          local ng = char and char:FindFirstChild("GrjzMarkName", true)
+          if ng then
+            local txt = ng:FindFirstChild("NameText")
+            local grad = txt and txt:FindFirstChild("Flow")
+            if grad then grad.Rotation = (t * 45) % 360 end
+            local line = ng:FindFirstChild("Line")
+            if line then line.BackgroundTransparency = 0.1 + 0.5 * (0.5 + 0.5 * math.sin(t * 3.2)) end
           end
         end
         task.wait(0.05)
@@ -12977,9 +12942,8 @@ do
       for _, p in ipairs(Players:GetPlayers()) do
         local ch = p.Character
         local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-        local hl = ch and ch:FindFirstChild("GrjzMarkHL")
-        local fx = hrp and hrp:FindFirstChild("GrjzMarkFX")
-        add(string.format("%s uid=%s marked=%s char=%s HL=%s FX=%s%s", p.Name, tostring(p.UserId), grjzMarked[p.UserId] and "Y" or "N", ch and "Y" or "N", hl and "Y" or "N", fx and "Y" or "N", p == player and " [自己]" or ""))
+        local nmg = ch and ch:FindFirstChild("GrjzMarkName", true)
+        add(string.format("%s uid=%s marked=%s char=%s NAME=%s%s", p.Name, tostring(p.UserId), grjzMarked[p.UserId] and "Y" or "N", ch and "Y" or "N", nmg and "Y" or "N", p == player and " [自己]" or ""))
       end
       return table.concat(out, "\n")
     end
@@ -13016,7 +12980,7 @@ do
             local ch = p.Character
             if ch then
               for _, d in ipairs(ch:GetDescendants()) do
-                if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" then pcall(function() d:Destroy() end) end
+                if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkName" then pcall(function() d:Destroy() end) end
               end
             end
           end
@@ -13030,7 +12994,7 @@ do
         local char = p.Character
         if char then
           for _, d in ipairs(char:GetDescendants()) do
-            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" then
+            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" or d.Name == "GrjzMarkName" then
               pcall(function() d:Destroy() end)
             end
           end
