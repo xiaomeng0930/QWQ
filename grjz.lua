@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.41.0"
+local SCRIPT_VERSION = "4.42.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10166,6 +10166,68 @@ do
     return false
   end
 
+  local cafeMouseLockCtrl = nil
+  local cafeMouseLockCtrlAt = 0
+  local function CafeMouseLockCtrl()
+    if cafeMouseLockCtrl then return cafeMouseLockCtrl end
+    if os.clock() - cafeMouseLockCtrlAt < 5 then return nil end
+    cafeMouseLockCtrlAt = os.clock()
+    pcall(function()
+      local pm = player.PlayerScripts:FindFirstChild("PlayerModule")
+      if not pm then return end
+      local mod = require(pm)
+      if type(mod) ~= "table" or type(mod.GetCameras) ~= "function" then return end
+      local cams = mod:GetCameras()
+      if cams and cams.activeMouseLockController then cafeMouseLockCtrl = cams.activeMouseLockController end
+    end)
+    return cafeMouseLockCtrl
+  end
+  local function CafeShiftLockOn()
+    local on = false
+    pcall(function()
+      if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then on = true end
+    end)
+    if not on then
+      pcall(function()
+        local ctrl = CafeMouseLockCtrl()
+        if ctrl and type(ctrl.GetIsMouseLocked) == "function" and ctrl:GetIsMouseLocked() then on = true end
+      end)
+    end
+    return on
+  end
+  local cafeShiftLockCheckAt = 0
+  local cafeShiftLockTryAt = -10
+  local cafeShiftLockConn = nil
+  local function CafeShiftLockOff(force)
+    local now = os.clock()
+    if not force and now < cafeShiftLockCheckAt then return end
+    cafeShiftLockCheckAt = now + 0.25
+    if not CafeShiftLockOn() then return end
+    if now - cafeShiftLockTryAt < 1.5 then return end
+    cafeShiftLockTryAt = now
+    local toggled = false
+    pcall(function()
+      local ctrl = CafeMouseLockCtrl()
+      if ctrl and type(ctrl.OnMouseLockToggled) == "function" then
+        ctrl:OnMouseLockToggled()
+        toggled = true
+      end
+    end)
+    if not toggled then
+      pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendKeyEvent(true, Enum.KeyCode.LeftShift, false, game)
+        task.wait(0.05)
+        vim:SendKeyEvent(false, Enum.KeyCode.LeftShift, false, game)
+      end)
+    end
+    pcall(function()
+      if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+      end
+    end)
+  end
+
   local function CafeAllTools()
     local out = {}
     local char = player.Character
@@ -10527,6 +10589,7 @@ do
     local lastWarn = startWarn or -10
     while CafeIsActive(gen) do
       local ok, why = pcall(CafeStep, gen)
+      CafeShiftLockOff()
       if not ok then task.wait(1) end
       if ok and (why == "nocafe" or why == "noshift") then
         if os.clock() - lastWarn >= 10 then
@@ -10541,6 +10604,10 @@ do
   local function CafeStop()
     cafeAutoEnabled = false
     cafeAutoGen = cafeAutoGen + 1
+    if cafeShiftLockConn then
+      cafeShiftLockConn:Disconnect()
+      cafeShiftLockConn = nil
+    end
     local hum = CafeGetHum()
     local hrp = CafeGetHRP()
     if hum and hrp then pcall(function() hum:MoveTo(hrp.Position) end) end
@@ -10554,7 +10621,6 @@ do
 
   PointsTab:Toggle({
     Title = "咖啡厅自动服务顾客",
-    Desc = "必须关闭移位锁（Shift Lock），开着移位锁无法正常服务",
     Default = false,
     Callback = function(state)
       CafeStop()
@@ -10565,6 +10631,12 @@ do
       cafeAutoEnabled = true
       cafeAutoGen = cafeAutoGen + 1
       local gen = cafeAutoGen
+      CafeShiftLockOff(true)
+      if not cafeShiftLockConn then
+        cafeShiftLockConn = RunService.Heartbeat:Connect(function()
+          if cafeAutoEnabled then CafeShiftLockOff() end
+        end)
+      end
       local onShift = CafeShiftOn()
       task.spawn(function() CafeLoop(gen, os.clock()) end)
       if onShift then
