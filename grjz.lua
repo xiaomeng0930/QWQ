@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.50.0"
+local SCRIPT_VERSION = "4.51.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -13260,15 +13260,6 @@ if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handh
     return table.concat(parts, " ")
   end
 
-  local function DevFindSafe()
-    local area = workspace:FindFirstChild("MinigameArea")
-    if not area then return nil end
-    for _, d in ipairs(area:GetDescendants()) do
-      if d.Name == "Safe" and d:IsA("BasePart") then return d end
-    end
-    return nil
-  end
-
   local function DevZigRemote()
     local ok, r = pcall(function()
       return game:GetService("ReplicatedStorage").DataRemotes.ZombieSiegeRemotes.Action
@@ -13346,97 +13337,6 @@ if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handh
     if tool.Parent == ch then return tool end
     return nil
   end
-
-  local function DevFireTouch(hrp, part)
-    local ft = type(firetouchinterest) == "function" and firetouchinterest or nil
-    if not ft and type(getgenv) == "function" then
-      local g = getgenv()
-      if type(g) == "table" and type(g.firetouchinterest) == "function" then ft = g.firetouchinterest end
-    end
-    if not ft then return false end
-    pcall(ft, hrp, part, 0)
-    task.wait(0.02)
-    pcall(ft, hrp, part, 1)
-    return true
-  end
-
-  DevTab:Section({ Title = "123木头人" })
-  local squidAuto = false
-  DevTab:Button({
-    Title = "触发Safe一次（看会不会瞬移）",
-    Callback = function()
-      task.spawn(function()
-        local safe = DevFindSafe()
-        local hrp = DevHRP()
-        if not (safe and hrp) then DevNotify("木头人", safe and "没角色" or "没找到Safe"); return end
-        local before = hrp.Position
-        if not DevFireTouch(hrp, safe) then DevNotify("木头人", "没有 firetouchinterest"); return end
-        task.wait(0.5)
-        local hrp2 = DevHRP()
-        if not hrp2 then
-          DevNotify("木头人", "触发了：角色消失/重生")
-          DevCopy("触发结果: 角色消失/重生")
-        elseif (hrp2.Position - before).Magnitude > 2 then
-          DevNotify("木头人", string.format("触发了：瞬移 %.0f 格", (hrp2.Position - before).Magnitude))
-          DevCopy(string.format("触发结果: 瞬移 %.0f 格", (hrp2.Position - before).Magnitude))
-        else
-          DevNotify("木头人", "触发了：无变化")
-        end
-      end)
-    end
-  })
-  DevTab:Toggle({
-    Title = "木头人自动连发Safe（0.8秒）",
-    Default = false,
-    Callback = function(on)
-      squidAuto = on
-      if not on then return end
-      task.spawn(function()
-        local base = DevHRP() and DevHRP().Position
-        local n = 0
-        while squidAuto and IsRunActive() do
-          local safe = DevFindSafe()
-          local hrp = DevHRP()
-          if not (safe and hrp) then break end
-          DevFireTouch(hrp, safe)
-          n = n + 1
-          local h2 = DevHRP()
-          if h2 and base and (h2.Position - base).Magnitude > 2 then
-            DevNotify("木头人", string.format("第%d次后瞬移 %.0f 格", n, (h2.Position - base).Magnitude))
-            DevCopy(string.format("连发第%d次后瞬移 %.0f 格", n, (h2.Position - base).Magnitude))
-            squidAuto = false
-            break
-          end
-          if not h2 then
-            DevNotify("木头人", "角色没了，停止")
-            squidAuto = false
-            break
-          end
-          task.wait(0.8)
-        end
-      end)
-    end,
-  })
-  DevTab:Button({
-    Title = "木头人Safe诊断（写剪贴板）",
-    Callback = function()
-      local out = {}
-      local safe = DevFindSafe()
-      local hrp = DevHRP()
-      out[#out + 1] = "== 木头人Safe诊断 =="
-      if safe then
-        out[#out + 1] = "path=" .. safe:GetFullName()
-        out[#out + 1] = "TouchInterest=" .. tostring(safe:FindFirstChild("TouchInterest") ~= nil)
-        local a = DevAttrs(safe)
-        out[#out + 1] = "attrs=" .. (a ~= "" and a or "(无)")
-        if hrp then out[#out + 1] = "距离=" .. string.format("%.1f", (hrp.Position - safe.Position).Magnitude) end
-      else
-        out[#out + 1] = "没找到Safe"
-      end
-      DevCopy(table.concat(out, "\n"))
-      DevNotify("木头人", "诊断已写剪贴板")
-    end
-  })
 
   DevTab:Section({ Title = "僵尸围城" })
   local auraOn, footOn, gunOn, gunForce = false, false, false, false
