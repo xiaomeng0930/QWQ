@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.1"
+local SCRIPT_VERSION = "4.40.2"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12749,85 +12749,108 @@ do
     local grjzMarked = {}
     local grjzNotified = {}
 
+    local GrjzMarkErr = ""
+
     local function GrjzAttachMark(p)
       local char = p.Character
       if not char then return end
       local hrp = char:FindFirstChild("HumanoidRootPart")
       if not hrp then return end
       if not char:FindFirstChild("GrjzMarkHL") then
-        local hl = Instance.new("Highlight")
-        hl.Name = "GrjzMarkHL"
-        hl.Adornee = char
-        hl.FillColor = Color3.fromRGB(255, 105, 210)
-        hl.FillTransparency = 1
-        hl.OutlineColor = Color3.fromRGB(255, 105, 210)
-        hl.OutlineSize = 3
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Parent = char
+        local ok1, err1 = pcall(function()
+          local hl = Instance.new("Highlight")
+          hl.Name = "GrjzMarkHL"
+          hl.Adornee = char
+          hl.FillColor = Color3.fromRGB(255, 105, 210)
+          hl.FillTransparency = 1
+          hl.OutlineColor = Color3.fromRGB(255, 105, 210)
+          hl.OutlineSize = 3
+          pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
+          hl.Parent = char
+        end)
+        if not ok1 then GrjzMarkErr = "HL:" .. tostring(err1) end
       end
 
       if not hrp:FindFirstChild("GrjzMarkFX") then
-        local ring = Instance.new("BillboardGui")
-        ring.Name = "GrjzMarkFX"
-        ring.Adornee = hrp
-        ring.Size = UDim2.fromOffset(84, 84)
-        ring.StudsOffset = Vector3.new(0, -2.85, 0)
-        ring.AlwaysOnTop = true
-        ring.MaxDistance = 300
-        ring.Parent = hrp
+        local ok2, err2 = pcall(function()
+          local ring = Instance.new("BillboardGui")
+          ring.Name = "GrjzMarkFX"
+          ring.Adornee = hrp
+          ring.Size = UDim2.fromOffset(84, 84)
+          ring.StudsOffset = Vector3.new(0, -2.85, 0)
+          ring.AlwaysOnTop = true
+          ring.MaxDistance = 300
+          ring.Parent = hrp
 
-        local spin = Instance.new("Frame")
-        spin.Name = "Spin"
-        spin.AnchorPoint = Vector2.new(0.5, 0.5)
-        spin.Position = UDim2.fromScale(0.5, 0.5)
-        spin.Size = UDim2.fromScale(1, 1)
-        spin.BackgroundTransparency = 1
-        spin.Parent = ring
+          local spin = Instance.new("Frame")
+          spin.Name = "Spin"
+          spin.AnchorPoint = Vector2.new(0.5, 0.5)
+          spin.Position = UDim2.fromScale(0.5, 0.5)
+          spin.Size = UDim2.fromScale(1, 1)
+          spin.BackgroundTransparency = 1
+          spin.Parent = ring
 
-        local ringOuter = Instance.new("Frame")
-        ringOuter.Name = "RingOuter"
-        ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
-        ringOuter.Position = UDim2.fromScale(0.5, 0.5)
-        ringOuter.Size = UDim2.fromScale(0.82, 0.82)
-        ringOuter.BackgroundTransparency = 1
-        ringOuter.Parent = spin
-        local oc = Instance.new("UICorner")
-        oc.CornerRadius = UDim.new(1, 0)
-        oc.Parent = ringOuter
-        local stroke = Instance.new("UIStroke")
-        stroke.Name = "Stroke"
-        stroke.Thickness = 1.5
-        stroke.Color = Color3.fromRGB(255, 105, 210)
-        stroke.Transparency = 0.15
-        stroke.Parent = ringOuter
+          local ringOuter = Instance.new("Frame")
+          ringOuter.Name = "RingOuter"
+          ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+          ringOuter.Position = UDim2.fromScale(0.5, 0.5)
+          ringOuter.Size = UDim2.fromScale(0.82, 0.82)
+          ringOuter.BackgroundTransparency = 1
+          ringOuter.Parent = spin
+          local oc = Instance.new("UICorner")
+          oc.CornerRadius = UDim.new(1, 0)
+          oc.Parent = ringOuter
+          local stroke = Instance.new("UIStroke")
+          stroke.Name = "Stroke"
+          stroke.Thickness = 1.5
+          stroke.Color = Color3.fromRGB(255, 105, 210)
+          stroke.Transparency = 0.15
+          stroke.Parent = ringOuter
 
-        for i = 0, 2 do
-          local dot = Instance.new("Frame")
-          dot.Name = "Dot" .. i
-          dot.AnchorPoint = Vector2.new(0.5, 0.5)
-          dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
-          dot.BorderSizePixel = 0
-          dot.Size = UDim2.fromOffset(7, 7)
-          local a = (i / 3) * math.pi * 2
-          dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
-          dot.Parent = spin
-          local dc = Instance.new("UICorner")
-          dc.CornerRadius = UDim.new(1, 0)
-          dc.Parent = dot
-        end
+          for i = 0, 2 do
+            local dot = Instance.new("Frame")
+            dot.Name = "Dot" .. i
+            dot.AnchorPoint = Vector2.new(0.5, 0.5)
+            dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
+            dot.BorderSizePixel = 0
+            dot.Size = UDim2.fromOffset(7, 7)
+            local a = (i / 3) * math.pi * 2
+            dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
+            dot.Parent = spin
+            local dc = Instance.new("UICorner")
+            dc.CornerRadius = UDim.new(1, 0)
+            dc.Parent = dot
+          end
 
-        local core = Instance.new("Frame")
-        core.Name = "Core"
-        core.AnchorPoint = Vector2.new(0.5, 0.5)
-        core.Position = UDim2.fromScale(0.5, 0.5)
-        core.Rotation = 45
-        core.Size = UDim2.fromOffset(9, 9)
-        core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
-        core.BorderSizePixel = 0
-        core.Parent = ring
-        local cc = Instance.new("UICorner")
-        cc.CornerRadius = UDim.new(0, 2)
-        cc.Parent = core
+          local core = Instance.new("Frame")
+          core.Name = "Core"
+          core.AnchorPoint = Vector2.new(0.5, 0.5)
+          core.Position = UDim2.fromScale(0.5, 0.5)
+          core.Rotation = 45
+          core.Size = UDim2.fromOffset(9, 9)
+          core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
+          core.BorderSizePixel = 0
+          core.Parent = ring
+          local cc = Instance.new("UICorner")
+          cc.CornerRadius = UDim.new(0, 2)
+          cc.Parent = core
+        end)
+        if not ok2 then GrjzMarkErr = GrjzMarkErr .. " FX:" .. tostring(err2) end
+      end
+
+      if not hrp:FindFirstChild("GrjzMarkBox") then
+        local ok3, err3 = pcall(function()
+          local box = Instance.new("BoxHandleAdornment")
+          box.Name = "GrjzMarkBox"
+          box.Adornee = hrp
+          box.AlwaysOnTop = true
+          box.Size = Vector3.new(4.2, 5.8, 4.2)
+          box.Color3 = Color3.fromRGB(255, 105, 210)
+          box.Transparency = 0.72
+          box.ZIndex = 1
+          box.Parent = hrp
+        end)
+        if not ok3 then GrjzMarkErr = GrjzMarkErr .. " BOX:" .. tostring(err3) end
       end
     end
 
@@ -12927,6 +12950,12 @@ do
             hl.OutlineColor = Color3.fromRGB(math.floor(120 + 135 * k), math.floor(255 - 150 * k), math.floor(240 - 30 * k))
             hl.FillTransparency = 1
           end
+          local box = hrp and hrp:FindFirstChild("GrjzMarkBox")
+          if box then
+            local kb = 0.5 + 0.5 * math.sin(t * 2.4)
+            box.Color3 = Color3.fromRGB(math.floor(120 + 135 * kb), math.floor(255 - 150 * kb), math.floor(240 - 30 * kb))
+            box.Transparency = 0.62 + 0.14 * kb
+          end
         end
         task.wait(0.05)
       end
@@ -12939,6 +12968,7 @@ do
       add(string.format("本机 uid=%s name=%s isAuthor=%s", tostring(player.UserId), tostring(player.Name), tostring(localIsAuthor)))
       add("JobId=" .. tostring(game.JobId))
       add(string.format("ntfy: %s len=%d 消息=%d 本服命中=%d 上次=%s", GrjzState.lastOk and "OK" or "失败", GrjzState.lastLen, GrjzState.msgs, GrjzState.jobHits, tostring(GrjzState.lastAt)))
+      add("标记创建错误: " .. (GrjzMarkErr ~= "" and GrjzMarkErr or "无"))
       local ml = {}
       for uid, _ in pairs(grjzMarked) do ml[#ml + 1] = tostring(uid) end
       table.sort(ml)
@@ -12964,20 +12994,29 @@ do
           return GrjzPresenceReport()
         end
         g.GrjzPresenceForceMarkAll = function()
+          GrjzMarkErr = ""
           local okn, failn = 0, 0
+          local errs = {}
           for _, p in ipairs(Players:GetPlayers()) do
             if p ~= player then
-              if pcall(GrjzAttachMark, p) then okn = okn + 1 else failn = failn + 1 end
+              local ok, err = pcall(GrjzAttachMark, p)
+              if ok then
+                okn = okn + 1
+              else
+                failn = failn + 1
+                if #errs < 4 then errs[#errs + 1] = tostring(p.Name) .. ":" .. tostring(err) end
+              end
             end
           end
-          return "强制挂标记: 成功" .. okn .. " 失败" .. failn .. "\n" .. GrjzPresenceReport()
+          local tail = (#errs > 0) and ("\n异常: " .. table.concat(errs, " | ")) or ""
+          return "强制挂标记: 成功" .. okn .. " 失败" .. failn .. tail .. "\n" .. GrjzPresenceReport()
         end
         g.GrjzPresenceClear = function()
           for _, p in ipairs(Players:GetPlayers()) do
             local ch = p.Character
             if ch then
               for _, d in ipairs(ch:GetDescendants()) do
-                if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkFX" then pcall(function() d:Destroy() end) end
+                if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" then pcall(function() d:Destroy() end) end
               end
             end
           end
@@ -12991,7 +13030,7 @@ do
         local char = p.Character
         if char then
           for _, d in ipairs(char:GetDescendants()) do
-            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkFX" then
+            if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkTag" or d.Name == "GrjzMarkFX" or d.Name == "GrjzMarkBox" then
               pcall(function() d:Destroy() end)
             end
           end
