@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.0"
+local SCRIPT_VERSION = "4.40.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12754,78 +12754,81 @@ do
       if not char then return end
       local hrp = char:FindFirstChild("HumanoidRootPart")
       if not hrp then return end
-      if char:FindFirstChild("GrjzMarkHL") then return end
-      local hl = Instance.new("Highlight")
-      hl.Name = "GrjzMarkHL"
-      hl.Adornee = char
-      hl.FillColor = Color3.fromRGB(255, 105, 210)
-      hl.FillTransparency = 1
-      hl.OutlineColor = Color3.fromRGB(255, 105, 210)
-      hl.OutlineSize = 3
-      hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-      hl.Parent = char
-
-      local ring = Instance.new("BillboardGui")
-      ring.Name = "GrjzMarkFX"
-      ring.Adornee = hrp
-      ring.Size = UDim2.fromOffset(84, 84)
-      ring.StudsOffset = Vector3.new(0, -2.85, 0)
-      ring.AlwaysOnTop = true
-      ring.MaxDistance = 300
-      ring.Parent = hrp
-
-      local spin = Instance.new("Frame")
-      spin.Name = "Spin"
-      spin.AnchorPoint = Vector2.new(0.5, 0.5)
-      spin.Position = UDim2.fromScale(0.5, 0.5)
-      spin.Size = UDim2.fromScale(1, 1)
-      spin.BackgroundTransparency = 1
-      spin.Parent = ring
-
-      local ringOuter = Instance.new("Frame")
-      ringOuter.Name = "RingOuter"
-      ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
-      ringOuter.Position = UDim2.fromScale(0.5, 0.5)
-      ringOuter.Size = UDim2.fromScale(0.82, 0.82)
-      ringOuter.BackgroundTransparency = 1
-      ringOuter.Parent = spin
-      local oc = Instance.new("UICorner")
-      oc.CornerRadius = UDim.new(1, 0)
-      oc.Parent = ringOuter
-      local stroke = Instance.new("UIStroke")
-      stroke.Name = "Stroke"
-      stroke.Thickness = 1.5
-      stroke.Color = Color3.fromRGB(255, 105, 210)
-      stroke.Transparency = 0.15
-      stroke.Parent = ringOuter
-
-      for i = 0, 2 do
-        local dot = Instance.new("Frame")
-        dot.Name = "Dot" .. i
-        dot.AnchorPoint = Vector2.new(0.5, 0.5)
-        dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
-        dot.BorderSizePixel = 0
-        dot.Size = UDim2.fromOffset(7, 7)
-        local a = (i / 3) * math.pi * 2
-        dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
-        dot.Parent = spin
-        local dc = Instance.new("UICorner")
-        dc.CornerRadius = UDim.new(1, 0)
-        dc.Parent = dot
+      if not char:FindFirstChild("GrjzMarkHL") then
+        local hl = Instance.new("Highlight")
+        hl.Name = "GrjzMarkHL"
+        hl.Adornee = char
+        hl.FillColor = Color3.fromRGB(255, 105, 210)
+        hl.FillTransparency = 1
+        hl.OutlineColor = Color3.fromRGB(255, 105, 210)
+        hl.OutlineSize = 3
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.Parent = char
       end
 
-      local core = Instance.new("Frame")
-      core.Name = "Core"
-      core.AnchorPoint = Vector2.new(0.5, 0.5)
-      core.Position = UDim2.fromScale(0.5, 0.5)
-      core.Rotation = 45
-      core.Size = UDim2.fromOffset(9, 9)
-      core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
-      core.BorderSizePixel = 0
-      core.Parent = ring
-      local cc = Instance.new("UICorner")
-      cc.CornerRadius = UDim.new(0, 2)
-      cc.Parent = core
+      if not hrp:FindFirstChild("GrjzMarkFX") then
+        local ring = Instance.new("BillboardGui")
+        ring.Name = "GrjzMarkFX"
+        ring.Adornee = hrp
+        ring.Size = UDim2.fromOffset(84, 84)
+        ring.StudsOffset = Vector3.new(0, -2.85, 0)
+        ring.AlwaysOnTop = true
+        ring.MaxDistance = 300
+        ring.Parent = hrp
+
+        local spin = Instance.new("Frame")
+        spin.Name = "Spin"
+        spin.AnchorPoint = Vector2.new(0.5, 0.5)
+        spin.Position = UDim2.fromScale(0.5, 0.5)
+        spin.Size = UDim2.fromScale(1, 1)
+        spin.BackgroundTransparency = 1
+        spin.Parent = ring
+
+        local ringOuter = Instance.new("Frame")
+        ringOuter.Name = "RingOuter"
+        ringOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+        ringOuter.Position = UDim2.fromScale(0.5, 0.5)
+        ringOuter.Size = UDim2.fromScale(0.82, 0.82)
+        ringOuter.BackgroundTransparency = 1
+        ringOuter.Parent = spin
+        local oc = Instance.new("UICorner")
+        oc.CornerRadius = UDim.new(1, 0)
+        oc.Parent = ringOuter
+        local stroke = Instance.new("UIStroke")
+        stroke.Name = "Stroke"
+        stroke.Thickness = 1.5
+        stroke.Color = Color3.fromRGB(255, 105, 210)
+        stroke.Transparency = 0.15
+        stroke.Parent = ringOuter
+
+        for i = 0, 2 do
+          local dot = Instance.new("Frame")
+          dot.Name = "Dot" .. i
+          dot.AnchorPoint = Vector2.new(0.5, 0.5)
+          dot.BackgroundColor3 = Color3.fromRGB(120, 255, 240)
+          dot.BorderSizePixel = 0
+          dot.Size = UDim2.fromOffset(7, 7)
+          local a = (i / 3) * math.pi * 2
+          dot.Position = UDim2.fromScale(0.5 + math.cos(a) * 0.41, 0.5 + math.sin(a) * 0.41)
+          dot.Parent = spin
+          local dc = Instance.new("UICorner")
+          dc.CornerRadius = UDim.new(1, 0)
+          dc.Parent = dot
+        end
+
+        local core = Instance.new("Frame")
+        core.Name = "Core"
+        core.AnchorPoint = Vector2.new(0.5, 0.5)
+        core.Position = UDim2.fromScale(0.5, 0.5)
+        core.Rotation = 45
+        core.Size = UDim2.fromOffset(9, 9)
+        core.BackgroundColor3 = Color3.fromRGB(255, 235, 150)
+        core.BorderSizePixel = 0
+        core.Parent = ring
+        local cc = Instance.new("UICorner")
+        cc.CornerRadius = UDim.new(0, 2)
+        cc.Parent = core
+      end
     end
 
     local function GrjzRefreshMarks()
@@ -12848,15 +12851,20 @@ do
       end
     end
 
+    local GrjzState = { lastOk = false, lastLen = 0, lastAt = "还没拉过", msgs = 0, jobHits = 0 }
+
     local function GrjzParsePresence(body)
       if type(body) ~= "string" then return end
+      local msgs, hits = 0, 0
       for line in string.gmatch(body, "[^\r\n]+") do
         local okd, obj = pcall(function()
           return game:GetService("HttpService"):JSONDecode(line)
         end)
         if okd and type(obj) == "table" and type(obj.message) == "string" then
+          msgs = msgs + 1
           local uid, job, sig = string.match(obj.message, "^GZH1|(%d+)|([^|]+)|(%d+)$")
           if uid and job == tostring(game.JobId) and sig == GrjzMarkSig(uid) then
+            hits = hits + 1
             local n = tonumber(uid)
             if n and n ~= player.UserId then
               grjzMarked[n] = true
@@ -12864,13 +12872,27 @@ do
           end
         end
       end
+      GrjzState.msgs = msgs
+      GrjzState.jobHits = hits
+    end
+
+    local function GrjzPollOnce()
+      local body = GrjzHttpGet("https://ntfy.sh/" .. GRJZ_TOPIC .. "/json?poll=1&since=12h")
+      if body then
+        GrjzState.lastOk = true
+        GrjzState.lastLen = #body
+        GrjzState.lastAt = os.date("%H:%M:%S")
+        pcall(GrjzParsePresence, body)
+      else
+        GrjzState.lastOk = false
+        GrjzState.lastAt = os.date("%H:%M:%S") .. "(失败)"
+      end
     end
 
     task.spawn(function()
       task.wait(2)
       while IsRunActive() do
-        local body = GrjzHttpGet("https://ntfy.sh/" .. GRJZ_TOPIC .. "/json?poll=1&since=12h")
-        if body then pcall(GrjzParsePresence, body) end
+        pcall(GrjzPollOnce)
         pcall(GrjzRefreshMarks)
         task.wait(10)
       end
@@ -12898,17 +12920,71 @@ do
             local ro = spin and spin:FindFirstChild("RingOuter")
             local st = ro and ro:FindFirstChild("Stroke")
             if st then st.Transparency = 0.5 + 0.35 * math.sin(t * 4) end
-            local hl = char:FindFirstChild("GrjzMarkHL")
-            if hl then
-              local k = 0.5 + 0.5 * math.sin(t * 2.4)
-              hl.OutlineColor = Color3.fromRGB(math.floor(120 + 135 * k), math.floor(255 - 150 * k), math.floor(240 - 30 * k))
-              hl.FillTransparency = 1
-            end
+          end
+          local hl = char and char:FindFirstChild("GrjzMarkHL")
+          if hl then
+            local k = 0.5 + 0.5 * math.sin(t * 2.4)
+            hl.OutlineColor = Color3.fromRGB(math.floor(120 + 135 * k), math.floor(255 - 150 * k), math.floor(240 - 30 * k))
+            hl.FillTransparency = 1
           end
         end
         task.wait(0.05)
       end
     end)
+
+    local function GrjzPresenceReport()
+      local out = {}
+      local function add(s) out[#out + 1] = tostring(s) end
+      add("== 同行检测报告 " .. os.date("%H:%M:%S") .. " ==")
+      add(string.format("本机 uid=%s name=%s isAuthor=%s", tostring(player.UserId), tostring(player.Name), tostring(localIsAuthor)))
+      add("JobId=" .. tostring(game.JobId))
+      add(string.format("ntfy: %s len=%d 消息=%d 本服命中=%d 上次=%s", GrjzState.lastOk and "OK" or "失败", GrjzState.lastLen, GrjzState.msgs, GrjzState.jobHits, tostring(GrjzState.lastAt)))
+      local ml = {}
+      for uid, _ in pairs(grjzMarked) do ml[#ml + 1] = tostring(uid) end
+      table.sort(ml)
+      add("已标记uid: " .. (#ml > 0 and table.concat(ml, ",") or "无"))
+      add("-- 服务器玩家 --")
+      for _, p in ipairs(Players:GetPlayers()) do
+        local ch = p.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local hl = ch and ch:FindFirstChild("GrjzMarkHL")
+        local fx = hrp and hrp:FindFirstChild("GrjzMarkFX")
+        add(string.format("%s uid=%s marked=%s char=%s HL=%s FX=%s%s", p.Name, tostring(p.UserId), grjzMarked[p.UserId] and "Y" or "N", ch and "Y" or "N", hl and "Y" or "N", fx and "Y" or "N", p == player and " [自己]" or ""))
+      end
+      return table.concat(out, "\n")
+    end
+
+    if type(getgenv) == "function" then
+      pcall(function()
+        local g = getgenv()
+        g.GrjzPresenceReport = GrjzPresenceReport
+        g.GrjzPresenceForcePoll = function()
+          pcall(GrjzPollOnce)
+          pcall(GrjzRefreshMarks)
+          return GrjzPresenceReport()
+        end
+        g.GrjzPresenceForceMarkAll = function()
+          local okn, failn = 0, 0
+          for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then
+              if pcall(GrjzAttachMark, p) then okn = okn + 1 else failn = failn + 1 end
+            end
+          end
+          return "强制挂标记: 成功" .. okn .. " 失败" .. failn .. "\n" .. GrjzPresenceReport()
+        end
+        g.GrjzPresenceClear = function()
+          for _, p in ipairs(Players:GetPlayers()) do
+            local ch = p.Character
+            if ch then
+              for _, d in ipairs(ch:GetDescendants()) do
+                if d.Name == "GrjzMarkHL" or d.Name == "GrjzMarkFX" then pcall(function() d:Destroy() end) end
+              end
+            end
+          end
+          return "已清除所有同行标记"
+        end
+      end)
+    end
 
     TrackCleanup(function()
       for _, p in ipairs(Players:GetPlayers()) do
@@ -13284,6 +13360,36 @@ if player.UserId == 7483594265 and string.lower(tostring(player.Name)) == "handh
       end
       DevCopy(table.concat(out, "\n"))
       DevNotify("跳绳", "探针已写剪贴板")
+    end
+  })
+
+  DevTab:Section({ Title = "同行检测（调试）" })
+  DevTab:Button({
+    Title = "立即刷新同行并写报告",
+    Callback = function()
+      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceForcePoll or nil
+      if not fn then DevNotify("同行", "未加载同行检测"); return end
+      local ok, rep = pcall(fn)
+      DevCopy(ok and rep or ("出错: " .. tostring(rep)))
+      DevNotify("同行", ok and "报告已写剪贴板" or "执行出错")
+    end
+  })
+  DevTab:Button({
+    Title = "强制给其他玩家挂标记（测绘制）",
+    Callback = function()
+      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceForceMarkAll or nil
+      if not fn then DevNotify("同行", "未加载同行检测"); return end
+      local ok, rep = pcall(fn)
+      DevCopy(ok and rep or ("出错: " .. tostring(rep)))
+      DevNotify("同行", ok and "已强制挂标记" or "执行出错")
+    end
+  })
+  DevTab:Button({
+    Title = "清除所有同行标记",
+    Callback = function()
+      local fn = type(getgenv) == "function" and getgenv().GrjzPresenceClear or nil
+      if fn then pcall(fn) end
+      DevNotify("同行", "已清除")
     end
   })
 end
