@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.3"
+local SCRIPT_VERSION = "4.40.4"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -12759,11 +12759,12 @@ do
       if char:FindFirstChild("GrjzMarkName", true) then return end
       local nm = p.DisplayName
       if type(nm) ~= "string" or nm == "" then nm = p.Name end
+      nm = nm .. "（脚本用户）"
       local ok1, err1 = pcall(function()
         local gui = Instance.new("BillboardGui")
         gui.Name = "GrjzMarkName"
         gui.Adornee = head
-        gui.Size = UDim2.fromOffset(180, 46)
+        gui.Size = UDim2.fromOffset(220, 46)
         if head.Name == "Head" then
           gui.StudsOffset = Vector3.new(0, 2.0, 0)
         else
@@ -12808,25 +12809,6 @@ do
         stroke.Transparency = 0.05
         stroke.Parent = lbl
 
-        local line = Instance.new("Frame")
-        line.Name = "Line"
-        line.AnchorPoint = Vector2.new(0.5, 0.5)
-        line.Position = UDim2.fromScale(0.5, 0.88)
-        line.Size = UDim2.new(0.62, 0, 0, 2)
-        line.BorderSizePixel = 0
-        line.BackgroundColor3 = Color3.fromRGB(255, 160, 230)
-        line.Parent = gui
-
-        local lg = Instance.new("UIGradient")
-        lg.Color = ColorSequence.new({
-          ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 220)),
-          ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 240, 170)),
-          ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 255, 240)),
-        })
-        lg.Parent = line
-        local lc = Instance.new("UICorner")
-        lc.CornerRadius = UDim.new(1, 0)
-        lc.Parent = line
       end)
       if not ok1 then GrjzMarkErr = "NAME:" .. tostring(err1) end
     end
@@ -12918,8 +12900,13 @@ do
             local txt = ng:FindFirstChild("NameText")
             local grad = txt and txt:FindFirstChild("Flow")
             if grad then grad.Rotation = (t * 45) % 360 end
-            local line = ng:FindFirstChild("Line")
-            if line then line.BackgroundTransparency = 0.1 + 0.5 * (0.5 + 0.5 * math.sin(t * 3.2)) end
+            local cam = workspace.CurrentCamera
+            local anchor = ng.Adornee
+            if cam and anchor then
+              local dist = (anchor.Position - cam.CFrame.Position).Magnitude
+              local sc = math.clamp(45 / math.max(dist, 45), 0.42, 1)
+              ng.Size = UDim2.fromOffset(math.floor(220 * sc), math.floor(46 * sc))
+            end
           end
         end
         task.wait(0.05)
