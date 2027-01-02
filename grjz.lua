@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.42.0"
+local SCRIPT_VERSION = "4.42.1"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10182,7 +10182,18 @@ do
     end)
     return cafeMouseLockCtrl
   end
+  local function CafeGameShiftValue()
+    local fs = nil
+    pcall(function()
+      local cs = game:GetService("ReplicatedStorage"):FindFirstChild("ClientSettings")
+      local v = cs and cs:FindFirstChild("ForceShiftLock")
+      if v and v:IsA("BoolValue") then fs = v end
+    end)
+    return fs
+  end
   local function CafeShiftLockOn()
+    local fs = CafeGameShiftValue()
+    if fs then return fs.Value == true end
     local on = false
     pcall(function()
       if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then on = true end
@@ -10195,6 +10206,29 @@ do
     end
     return on
   end
+  local function CafeGameShiftOff()
+    pcall(function()
+      local fs = CafeGameShiftValue()
+      if fs and fs.Value then fs.Value = false end
+    end)
+    pcall(function()
+      local pg = player:FindFirstChild("PlayerGui")
+      local hud = pg and pg:FindFirstChild("HUD")
+      local sl = hud and hud:FindFirstChild("ShiftLock")
+      if sl then
+        local aim = sl:FindFirstChild("Aim")
+        local btn = sl:FindFirstChild("ShiftLockButton")
+        if aim then aim.Visible = false end
+        if btn then btn.ImageColor3 = Color3.fromRGB(255, 255, 255) end
+      end
+      local cl = hud and hud:FindFirstChild("HUD_CL")
+      local mod = cl and cl:FindFirstChild("ShiftLock_MD")
+      if mod then
+        local m = require(mod)
+        if type(m) == "table" and type(m.state_OFF) == "function" then m.state_OFF() end
+      end
+    end)
+  end
   local cafeShiftLockCheckAt = 0
   local cafeShiftLockTryAt = -10
   local cafeShiftLockConn = nil
@@ -10203,8 +10237,12 @@ do
     if not force and now < cafeShiftLockCheckAt then return end
     cafeShiftLockCheckAt = now + 0.25
     if not CafeShiftLockOn() then return end
-    if now - cafeShiftLockTryAt < 1.5 then return end
+    if now - cafeShiftLockTryAt < 0.6 then return end
     cafeShiftLockTryAt = now
+    if CafeGameShiftValue() then
+      CafeGameShiftOff()
+      return
+    end
     local toggled = false
     pcall(function()
       local ctrl = CafeMouseLockCtrl()
