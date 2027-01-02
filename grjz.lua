@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.9"
+local SCRIPT_VERSION = "4.41.0"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -10531,7 +10531,7 @@ do
       if ok and (why == "nocafe" or why == "noshift") then
         if os.clock() - lastWarn >= 10 then
           lastWarn = os.clock()
-          WindUI:Notify({ Title = "咖啡厅自动服务顾客（测试）", Content = "先去咖啡厅打卡当班", Duration = 2 })
+          WindUI:Notify({ Title = "咖啡厅自动服务顾客", Content = "先去咖啡厅打卡当班", Duration = 2 })
         end
       end
       task.wait(0.25)
@@ -10553,12 +10553,13 @@ do
   end
 
   PointsTab:Toggle({
-    Title = "咖啡厅自动服务顾客（测试）",
+    Title = "咖啡厅自动服务顾客",
+    Desc = "必须关闭移位锁（Shift Lock），开着移位锁无法正常服务",
     Default = false,
     Callback = function(state)
       CafeStop()
       if not state then
-        WindUI:Notify({ Title = "咖啡厅自动服务顾客（测试）", Content = "已关闭", Duration = 2 })
+        WindUI:Notify({ Title = "咖啡厅自动服务顾客", Content = "已关闭", Duration = 2 })
         return
       end
       cafeAutoEnabled = true
@@ -10567,9 +10568,9 @@ do
       local onShift = CafeShiftOn()
       task.spawn(function() CafeLoop(gen, os.clock()) end)
       if onShift then
-        WindUI:Notify({ Title = "咖啡厅自动服务顾客（测试）", Content = "已开启", Duration = 2 })
+        WindUI:Notify({ Title = "咖啡厅自动服务顾客", Content = "已开启", Duration = 2 })
       else
-        WindUI:Notify({ Title = "咖啡厅自动服务顾客（测试）", Content = "先去咖啡厅打卡当班", Duration = 2 })
+        WindUI:Notify({ Title = "咖啡厅自动服务顾客", Content = "先去咖啡厅打卡当班", Duration = 2 })
       end
     end
   })
