@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.5"
+local SCRIPT_VERSION = "4.40.6"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -8085,11 +8085,29 @@ local function DrawDoDraw()
     if d.Portrait then error("这是竖版画纸，先在画纸界面切成横版再试", 0) end
     local strokes = {}
     for i = 1, #drawArt.strokes do strokes[i] = drawArt.strokes[i] end
-    DrawSetStatus("提交中… " .. drawArt.segs .. " 段")
-    drawSaveWait = { RequestId = math.random(100000000, 999999999), Id = d.Id }
-    drawRemote:FireServer("Save", d.Id, d.Revision, strokes, drawSaveWait.RequestId, false)
+    local drawModDir = nil
+    pcall(function() drawModDir = game:GetService("ReplicatedStorage"):FindFirstChild("Drawing") end)
+    if not drawModDir then error("找不到新版画画模块 ReplicatedStorage.Drawing", 0) end
+    local okPF, PaperFrame = pcall(require, drawModDir:WaitForChild("PaperFrame", 5))
+    local okPT, PaperTransfer = pcall(require, drawModDir:WaitForChild("PaperTransfer", 5))
+    if not okPF or not okPT or type(PaperFrame) ~= "table" or type(PaperTransfer) ~= "table" then
+      error("加载新版画画模块失败: " .. tostring(PaperFrame) .. " / " .. tostring(PaperTransfer), 0)
+    end
+    DrawSetStatus("打包笔画中… " .. drawArt.segs .. " 段")
+    local okLegacy, state = pcall(PaperFrame.legacy, strokes)
+    if not okLegacy or type(state) ~= "table" then error("转换笔画失败: " .. tostring(state), 0) end
+    local okPack, pixels = pcall(PaperFrame.pack, state)
+    if not okPack or typeof(pixels) ~= "buffer" then error("打包像素失败: " .. tostring(pixels), 0) end
+    local reqId = math.random(100000000, 999999999)
+    drawSaveWait = { RequestId = reqId, Id = d.Id }
+    DrawSetStatus("提交中… " .. buffer.len(pixels) .. " 字节")
+    local okSplit, total = pcall(PaperTransfer.split, pixels, function(idx, part)
+      drawRemote:FireServer("InkSlice", d.Id, d.Revision, reqId, idx, part)
+    end)
+    if not okSplit then error("分片失败: " .. tostring(total), 0) end
+    drawRemote:FireServer("Save", d.Id, d.Revision, total, reqId, false)
     local t1 = os.clock()
-    while not drawSaveWait.result and os.clock() - t1 < 15 do
+    while not drawSaveWait.result and os.clock() - t1 < 20 do
       if not IsRunActive() then error("脚本已重载", 0) end
       task.wait(0.05)
     end
