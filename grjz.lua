@@ -1,6 +1,6 @@
 local MARK_KEY = "q7"
 local MARK_VAL = "1"
-local SCRIPT_VERSION = "4.40.8"
+local SCRIPT_VERSION = "4.40.9"
 local RUN_ID = {}
 print("[grjz] 开始加载 " .. SCRIPT_VERSION)
 local function RandomName()
@@ -9683,6 +9683,28 @@ local function claimObbyReward(obbyRegionName)
   task.wait(0.12)
   firetouchinterest(hrp, targetPad, 1)
   task.wait(0.35)
+  if not IsRunActive() then return end
+  -- 落在板上后在板面范围内小幅走一圈：有些奖励板必须角色实体移动触碰才会触发，光 firetouchinterest 会没反应被跳过
+  local padSize = targetPad.Size
+  local amp = math.clamp(math.min(padSize.X, padSize.Z) * 0.2, 0.3, 1.2)
+  local padX, padZ = targetPad.Position.X, targetPad.Position.Z
+  local standY = hrp.Position.Y
+  local padWalk = {
+    Vector3.new(amp, 0, 0),
+    Vector3.new(amp, 0, amp),
+    Vector3.new(0, 0, amp),
+    Vector3.new(-amp, 0, amp),
+    Vector3.new(-amp, 0, 0),
+    Vector3.new(-amp, 0, -amp),
+    Vector3.new(0, 0, -amp),
+    Vector3.new(amp, 0, -amp),
+    Vector3.new(0, 0, 0),
+  }
+  for _, off in ipairs(padWalk) do
+    if not IsRunActive() then return end
+    hrp.CFrame = CFrame.new(Vector3.new(padX + off.X, standY, padZ + off.Z))
+    task.wait(0.07)
+  end
 end
 local PointsTab = Window:Tab({ Title = "积分", Icon = "coins" })
 PointsTab:Button({
